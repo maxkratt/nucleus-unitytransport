@@ -1,0 +1,33 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Tests",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Tests",
+    "references": [
+        "Nucleus.Integrations.UnityTransport",
+        "Nucleus.Integrations.Unity",
+        "Unity.Networking.Transport",
+        "Unity.Collections",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll",
+        "Nucleus.dll",
+        "CodeBoost.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.transport",
+            "expression": "",
+            "define": "NUCLEUS_UNITY_TRANSPORT"
+        }
+    ],
+    "noEngineReferences": false
+}

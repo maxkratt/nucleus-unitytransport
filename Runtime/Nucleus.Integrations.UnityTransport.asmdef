@@ -3,7 +3,8 @@
     "rootNamespace": "Nucleus.Integrations.UnityTransport",
     "references": [
         "Nucleus.Integrations.Unity",
-        "Unity.Networking.Transport"
+        "Unity.Networking.Transport",
+        "Unity.Collections"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
