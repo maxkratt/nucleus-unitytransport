@@ -1,0 +1,23 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport",
+    "references": [
+        "Nucleus.Integrations.Unity",
+        "Unity.Networking.Transport"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.transport",
+            "expression": "",
+            "define": "NUCLEUS_UNITY_TRANSPORT"
+        }
+    ],
+    "noEngineReferences": false
+}
