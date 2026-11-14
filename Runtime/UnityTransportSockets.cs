@@ -11,6 +11,7 @@ using Nucleus.Packets;
 using Nucleus.Transports;
 using Unity.Collections;
 using Unity.Networking.Transport;
+using Unity.Networking.Transport.Error;
 
 namespace Nucleus.Integrations.UnityTransport
 {
@@ -26,13 +27,30 @@ namespace Nucleus.Integrations.UnityTransport
     public class UnityTransportSockets : SocketPairTransport<UnityTransportServerSocket, UnityTransportClientSocket>, INetworkLoopStepCallback
     {
         /// <summary>
+        /// Decides whether a client asking to connect may proceed, before the engine sees it.
+        /// </summary>
+        /// <param name="remoteAddress">Where the client connected from, as the driver reports it. Under Relay that is the Relay server, not the client.</param>
+        /// <returns><see langword="true"/> to accept the client.</returns>
+        public delegate bool ConnectingClientFilterHandler(string remoteAddress);
+        /// <summary>
         /// The address and port a client connects to, such as <c>203.0.113.7:7777</c> or <c>[2001:db8::7]:7777</c>.
         /// </summary>
         /// <remarks>
-        /// <see langword="null"/> or empty dials this machine's IPv4 loopback. Without a port, <see cref="Configuration.Port"/> is used, and
-        /// <c>localhost</c> is the IPv4 loopback; host names are not looked up. Read at the next client start.
+        /// <see langword="null"/> or empty joins this peer's own running server in process, and refuses to start when it runs none.
+        /// Without a port, <see cref="Configuration.Port"/> is used, and <c>localhost</c> is the IPv4 loopback; host names are not looked
+        /// up. A peer running its own server always joins that server and ignores this. Read at the next client start.
         /// </remarks>
         public string ServerAddress;
+        /// <summary>
+        /// An optional gate every client asking to connect passes before the engine sees it, such as a ban list, or <see langword="null"/>
+        /// to accept anyone while the server has room.
+        /// </summary>
+        /// <remarks>
+        /// Called on the network loop thread. A refused client is closed without a reason, because a Unity Transport disconnect carries
+        /// none: it logs only that the other end closed. Give a game-facing reason through the engine's <c>DenyClient</c> instead. Under Relay
+        /// the address is the Relay server's, so it cannot tell clients apart.
+        /// </remarks>
+        public ConnectingClientFilterHandler ConnectingClientFilter;
         /// <inheritdoc/>
         /// <remarks>
         /// Zero, because the engine's transmission unit is set at each start to what the driver can carry on its reliable pipeline after
@@ -160,14 +178,12 @@ namespace Nucleus.Integrations.UnityTransport
         {
             NetworkSettings networkSettings = new(Allocator.Temp);
             int connectTimeoutMilliseconds = NetworkParameterConstants.ConnectTimeoutMS;
-            int maximumConnectAttempts = NetworkParameterConstants.MaxConnectAttempts;
-            int disconnectTimeoutMilliseconds = NetworkParameterConstants.DisconnectTimeoutMS;
 
-            if (Configuration.ConnectingTimeoutSeconds > 0)
-                maximumConnectAttempts = Math.Max(1, (int)(Configuration.ConnectingTimeoutSeconds * 1000 / connectTimeoutMilliseconds));
-
-            if (Configuration.ConnectedTimeoutSeconds > 0)
-                disconnectTimeoutMilliseconds = (int)Configuration.ConnectedTimeoutSeconds * 1000;
+            // The engine applies one second as the least connected timeout, and a connecting timeout of zero falls back to it.
+            double connectedTimeoutSeconds = Math.Max(1d, Configuration.ConnectedTimeoutSeconds);
+            double connectingTimeoutSeconds = Configuration.ConnectingTimeoutSeconds > 0 ? Configuration.ConnectingTimeoutSeconds : connectedTimeoutSeconds;
+            int maximumConnectAttempts = Math.Max(1, (int)(connectingTimeoutSeconds * 1000d / connectTimeoutMilliseconds));
+            int disconnectTimeoutMilliseconds = (int)(connectedTimeoutSeconds * 1000d);
 
             networkSettings.WithNetworkConfigParameters(connectTimeoutMS: connectTimeoutMilliseconds, maxConnectAttempts: maximumConnectAttempts, disconnectTimeoutMS: disconnectTimeoutMilliseconds);
 
@@ -216,6 +232,30 @@ namespace Nucleus.Integrations.UnityTransport
                 ChangeLocalState(transportManager, invoker, LocalConnectionState.Disconnecting, connection);
 
             ChangeLocalState(transportManager, invoker, LocalConnectionState.Disconnected, connection);
+        }
+
+        /// <summary>
+        /// Logs why a link closed from the other end or from a timeout.
+        /// </summary>
+        /// <param name="subject">What closed, as the line names it, such as <c>A client</c>.</param>
+        /// <param name="disconnectReason">The reason the driver reported.</param>
+        /// <remarks>Only closes this peer did not ask for are logged, so a deliberate stop stays quiet.</remarks>
+        internal static void LogClosed(string subject, DisconnectReason disconnectReason)
+        {
+            string text = disconnectReason switch
+            {
+                DisconnectReason.Timeout => "nothing heard within the connected timeout",
+                DisconnectReason.MaxConnectionAttempts => "the server never answered within the connecting timeout",
+                DisconnectReason.ClosedByRemote => "closed by the other end (on a client: kicked, refused, server full or server stopped)",
+                DisconnectReason.AuthenticationFailure => "DTLS or TLS authentication failed",
+                DisconnectReason.ProtocolError => "Unity Transport protocol error",
+                DisconnectReason.HostNotFound => "host name not found",
+                _ => string.Empty
+            };
+
+            string ending = text.Length == 0 ? "." : $" {text}.";
+
+            Logger<UnityTransportSockets>.LogInformation($"{subject} closed: [{disconnectReason}]{ending}");
         }
 
         /// <summary>
