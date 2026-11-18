@@ -48,6 +48,14 @@ namespace Nucleus.Integrations.UnityTransport
         /// True while this client is paired in process with this peer's own server, with no driver of its own.
         /// </summary>
         private bool _isLoopback;
+        /// <summary>
+        /// The reliable packets waiting for room in the driver.
+        /// </summary>
+        private readonly UnityTransportSendQueue _sendQueue = new();
+        /// <summary>
+        /// The pieces received so far of the server's split reliable packet.
+        /// </summary>
+        private readonly Dictionary<NetworkConnection, ArraySegment<byte>> _splitPackets = new();
 
         /// <inheritdoc/>
         public override void Initialize(Transport transport)
@@ -64,8 +72,11 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         internal void FlushSends()
         {
-            if (_driver.IsCreated)
-                _driver.ScheduleFlushSend().Complete();
+            if (!_driver.IsCreated)
+                return;
+
+            _driver.ScheduleFlushSend().Complete();
+            _sendQueue.OnFlushed();
         }
 
         /// <summary>
@@ -160,12 +171,30 @@ namespace Nucleus.Integrations.UnityTransport
                 return;
             }
 
-            bool isReliable = outgoingPacket.Channel is Channel.Reliable;
+            if (outgoingPacket.Channel is Channel.Reliable)
+            {
+                if (_sendQueue.TrySendReliable(ref _driver, _reliablePipeline, _networkConnection, outgoingPacket.Payload, _unityTransportSockets.MaximumQueuedReliableBytes))
+                {
+                    Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
+                }
+                else
+                {
+                    DropRefusedLink();
+                    Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
+                }
 
-            if (UnityTransportDriverIO.TrySend(ref _driver, isReliable ? _reliablePipeline : _unreliablePipeline, _networkConnection, outgoingPacket.Payload, isReliable))
+                return;
+            }
+
+            if (UnityTransportDriverIO.TrySendUnreliable(ref _driver, _unreliablePipeline, _networkConnection, outgoingPacket.Payload))
+            {
                 Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
+            }
             else
+            {
+                _unityTransportSockets.RefusedUnreliableSendCount++;
                 Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
+            }
         }
 
         /// <inheritdoc/>
@@ -194,7 +223,11 @@ namespace Nucleus.Integrations.UnityTransport
                         UnityTransportSockets.ChangeLocalState(TransportManager, Invoker.Client, LocalConnectionState.Connected, Connection);
                         break;
                     case NetworkEvent.Type.Data:
-                        receivedPackets.Add(new(UnityTransportDriverIO.CopyPayload(ref reader), UnityTransportSockets.GetChannel(pipeline, _reliablePipeline), serverConnection));
+                        if (pipeline != _reliablePipeline)
+                            receivedPackets.Add(new(UnityTransportDriverIO.CopyPayload(ref reader), Channel.Unreliable, serverConnection));
+                        else if (UnityTransportDriverIO.TryReadReliablePacket(ref reader, _networkConnection, _splitPackets, UnityTransportSockets.UnsetMaximumClientPacketBytes, out ArraySegment<byte> payload, out bool _))
+                            receivedPackets.Add(new(payload, Channel.Reliable, serverConnection));
+
                         break;
                     case NetworkEvent.Type.Disconnect:
                     {
@@ -217,6 +250,10 @@ namespace Nucleus.Integrations.UnityTransport
                     }
                 }
             }
+
+            // Drained after the events, so a link the server closed is released before anything more is sent on it.
+            if (_driver.IsCreated && !_sendQueue.TryDrain(ref _driver, _reliablePipeline, _networkConnection))
+                DropRefusedLink();
         }
 
         /// <summary>
@@ -382,6 +419,15 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
+        /// Drops the link after the driver refused a reliable packet, once the packets already read have dispatched.
+        /// </summary>
+        private void DropRefusedLink()
+        {
+            ReleaseDriver();
+            DeferLocalClientLinkDrop();
+        }
+
+        /// <summary>
         /// Tells the server the client is leaving, if it is linked, and disposes the driver.
         /// </summary>
         private void ReleaseDriver()
@@ -400,6 +446,8 @@ namespace Nucleus.Integrations.UnityTransport
 
             _driver = default;
             _networkConnection = default;
+            _sendQueue.Clear();
+            UnityTransportDriverIO.DiscardSplitPackets(_splitPackets);
         }
 
         /// <inheritdoc/>

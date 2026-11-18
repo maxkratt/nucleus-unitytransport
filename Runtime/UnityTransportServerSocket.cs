@@ -78,6 +78,14 @@ namespace Nucleus.Integrations.UnityTransport
         /// </remarks>
         private readonly List<NetworkConnection> _departedNetworkConnections = new();
         /// <summary>
+        /// The reliable packets waiting for room in the driver, by client.
+        /// </summary>
+        private readonly UnityTransportSendQueue _sendQueue = new();
+        /// <summary>
+        /// The pieces received so far of each client's split reliable packet.
+        /// </summary>
+        private readonly Dictionary<NetworkConnection, ArraySegment<byte>> _splitPackets = new();
+        /// <summary>
         /// Gives out the per-socket ids remote clients are known by, and takes back a departed client's id after a delay.
         /// </summary>
         private readonly DelayedUIntPool _idBySocketPool = new(isOwnTimerEnabled: false);
@@ -110,8 +118,11 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         internal void FlushSends()
         {
-            if (IsListening)
-                _driver.ScheduleFlushSend().Complete();
+            if (!IsListening)
+                return;
+
+            _driver.ScheduleFlushSend().Complete();
+            _sendQueue.OnFlushed();
         }
 
         /// <summary>
@@ -176,7 +187,8 @@ namespace Nucleus.Integrations.UnityTransport
         /// <inheritdoc/>
         /// <remarks>
         /// The frame's sends are flushed and the link is closed at once, and the engine is told the client is gone at once. Unity Transport
-        /// has no linger, so a reason sent just before can be lost to packet loss, which the reliable channel would have recovered.
+        /// has no linger, so a reason sent just before can be lost to packet loss, which the reliable channel would have recovered. Reliable
+        /// bytes still queued behind a full window, a reason among them, are discarded with the link.
         /// </remarks>
         protected override Task<ConnectionStateChangeResult> DisconnectRemoteClientAfterDeliveryAsync(Connection connection) => GetResultTask(DisconnectRemoteClient(connection, isAfterDelivery: true));
 
@@ -198,15 +210,33 @@ namespace Nucleus.Integrations.UnityTransport
                 return;
             }
 
-            bool isReliable = outgoingPacket.Channel is Channel.Reliable;
-
             // A copy shares the driver's native state, so a send through it is the driver's own.
             NetworkDriver driver = _driver.GetDriverForConnection(networkConnection);
 
-            if (UnityTransportDriverIO.TrySend(ref driver, isReliable ? _reliablePipeline : _unreliablePipeline, networkConnection, outgoingPacket.Payload, isReliable))
+            if (outgoingPacket.Channel is Channel.Reliable)
+            {
+                if (_sendQueue.TrySendReliable(ref driver, _reliablePipeline, networkConnection, outgoingPacket.Payload, _unityTransportSockets.MaximumQueuedReliableBytes))
+                {
+                    Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
+                }
+                else
+                {
+                    CloseLink(networkConnection);
+                    Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
+                }
+
+                return;
+            }
+
+            if (UnityTransportDriverIO.TrySendUnreliable(ref driver, _unreliablePipeline, networkConnection, outgoingPacket.Payload))
+            {
                 Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
+            }
             else
+            {
+                _unityTransportSockets.RefusedUnreliableSendCount++;
                 Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
+            }
         }
 
         /// <inheritdoc/>
@@ -255,8 +285,26 @@ namespace Nucleus.Integrations.UnityTransport
                 {
                     case NetworkEvent.Type.Data:
                     {
-                        if (_connectionsByNetworkConnection.TryGetValue(networkConnection, out Connection sender))
-                            receivedPackets.Add(new(UnityTransportDriverIO.CopyPayload(ref reader), UnityTransportSockets.GetChannel(pipeline, _reliablePipeline), sender));
+                        // A client being closed sends nothing more that the game should hear.
+                        if (_departedNetworkConnections.Count > 0 && _departedNetworkConnections.Contains(networkConnection))
+                            break;
+
+                        if (!_connectionsByNetworkConnection.TryGetValue(networkConnection, out Connection sender))
+                            break;
+
+                        if (pipeline != _reliablePipeline)
+                        {
+                            receivedPackets.Add(new(UnityTransportDriverIO.CopyPayload(ref reader), Channel.Unreliable, sender));
+                        }
+                        else if (UnityTransportDriverIO.TryReadReliablePacket(ref reader, networkConnection, _splitPackets, _unityTransportSockets.MaximumClientPacketBytes, out ArraySegment<byte> payload, out bool isOverLimit))
+                        {
+                            receivedPackets.Add(new(payload, Channel.Reliable, sender));
+                        }
+                        else if (isOverLimit)
+                        {
+                            Logger<UnityTransportServerSocket>.LogWarning($"Client [{sender.RemoteAddress}] sent a packet larger than [{_unityTransportSockets.MaximumClientPacketBytes}] bytes, so it was disconnected.");
+                            CloseLink(networkConnection);
+                        }
 
                         break;
                     }
@@ -267,8 +315,15 @@ namespace Nucleus.Integrations.UnityTransport
                         // The engine hears of the departure on the next pass, after the packets read in this one have dispatched.
                         if (_connectionsByNetworkConnection.ContainsKey(networkConnection))
                         {
-                            UnityTransportSockets.LogClosed("A client", disconnectReason);
-                            _departedNetworkConnections.Add(networkConnection);
+                            _sendQueue.Discard(networkConnection);
+                            UnityTransportDriverIO.DiscardSplitPacket(_splitPackets, networkConnection);
+
+                            // A link this socket closed itself is departed already.
+                            if (!_departedNetworkConnections.Contains(networkConnection))
+                            {
+                                UnityTransportSockets.LogClosed("A client", disconnectReason);
+                                _departedNetworkConnections.Add(networkConnection);
+                            }
                         }
                         else
                         {
@@ -278,6 +333,19 @@ namespace Nucleus.Integrations.UnityTransport
                         break;
                     }
                 }
+            }
+
+            if (!IsListening)
+                return;
+
+            // Drained after the events, so a client whose disconnect was waiting is discarded first. Taken from the end, because a close removes its entry.
+            for (int i = _sendQueue.PendingNetworkConnections.Count - 1; i >= 0; i--)
+            {
+                NetworkConnection pendingNetworkConnection = _sendQueue.PendingNetworkConnections[i];
+                NetworkDriver driver = _driver.GetDriverForConnection(pendingNetworkConnection);
+
+                if (!_sendQueue.TryDrain(ref driver, _reliablePipeline, pendingNetworkConnection))
+                    CloseLink(pendingNetworkConnection);
             }
         }
 
@@ -502,6 +570,9 @@ namespace Nucleus.Integrations.UnityTransport
                 _driver.Disconnect(networkConnection);
             }
 
+            _sendQueue.Discard(networkConnection);
+            UnityTransportDriverIO.DiscardSplitPacket(_splitPackets, networkConnection);
+
             return NotifyRemoteDisconnected(connection, connection.IdBySocket);
         }
 
@@ -639,6 +710,25 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
+        /// Closes a client's link after a failure of its own, and has the engine told on the next pass.
+        /// </summary>
+        /// <param name="networkConnection">The client's driver connection.</param>
+        /// <remarks>
+        /// The waiting reliable packets and split packet are released, and the client joins the departed, so what it sent before is still
+        /// heard and nothing more is read from or sent to it.
+        /// </remarks>
+        private void CloseLink(NetworkConnection networkConnection)
+        {
+            if (_departedNetworkConnections.Contains(networkConnection))
+                return;
+
+            _driver.Disconnect(networkConnection);
+            _sendQueue.Discard(networkConnection);
+            UnityTransportDriverIO.DiscardSplitPacket(_splitPackets, networkConnection);
+            _departedNetworkConnections.Add(networkConnection);
+        }
+
+        /// <summary>
         /// Tells the engine a client whose link the driver closed during the previous pass is gone.
         /// </summary>
         /// <param name="networkConnection">The departed client's driver connection.</param>
@@ -686,6 +776,8 @@ namespace Nucleus.Integrations.UnityTransport
             _connectionsByNetworkConnection.Clear();
             _networkConnectionsByConnection.Clear();
             _departedNetworkConnections.Clear();
+            _sendQueue.Clear();
+            UnityTransportDriverIO.DiscardSplitPackets(_splitPackets);
         }
 
         /// <inheritdoc/>

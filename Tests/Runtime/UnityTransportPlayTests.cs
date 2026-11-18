@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using CodeBoost.Performance;
 using NUnit.Framework;
 using Nucleus.Connections;
 using Nucleus.Integrations.Unity.Managers.Core;
@@ -52,6 +53,67 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         private const float QuietWaitSeconds = 3f;
 
         /// <summary>
+        /// The text of the unreliable message a case sends every frame.
+        /// </summary>
+        private const string TickText = "tick";
+        /// <summary>
+        /// The multiplier of the byte pattern a bytes message carries, so that a byte is its index times this plus the message's number.
+        /// </summary>
+        private const int BytePatternMultiplier = 31;
+        /// <summary>
+        /// How many reliable messages the burst case sends in one frame.
+        /// </summary>
+        private const int BurstMessageCount = 1000;
+        /// <summary>
+        /// How many bytes each message of the burst carries.
+        /// </summary>
+        private const int BurstMessageBytes = 1024;
+        /// <summary>
+        /// The most bytes the server accepts in one client packet in the packet limit case.
+        /// </summary>
+        private const uint PacketLimitBytes = 1024 * 1024;
+        /// <summary>
+        /// The size of a message under <see cref="PacketLimitBytes"/>, in bytes.
+        /// </summary>
+        private const int UnderLimitMessageBytes = 600 * 1024;
+        /// <summary>
+        /// The size of a message past <see cref="PacketLimitBytes"/>, in bytes.
+        /// </summary>
+        private const int OverLimitMessageBytes = 1536 * 1024;
+        /// <summary>
+        /// The cap on waiting reliable bytes in the queue cap case.
+        /// </summary>
+        private const int QueueCapBytes = 256 * 1024;
+        /// <summary>
+        /// The size of the message that passes <see cref="QueueCapBytes"/>, in bytes.
+        /// </summary>
+        private const int QueueOverCapMessageBytes = 1024 * 1024;
+        /// <summary>
+        /// The size of the message a client leaves in the middle of receiving, in bytes.
+        /// </summary>
+        private const int DisconnectTransferBytes = 8 * 1024 * 1024;
+        /// <summary>
+        /// How many frames the leaving client takes part in the transfer before it stops.
+        /// </summary>
+        private const int FramesBeforeDisconnect = 3;
+        /// <summary>
+        /// The size of the bulk world state, in bytes.
+        /// </summary>
+        private const int BulkMessageBytes = 50 * 1024 * 1024;
+        /// <summary>
+        /// How many bytes apart the bulk case checks the pattern.
+        /// </summary>
+        private const int BulkCheckStride = 4096;
+        /// <summary>
+        /// The longest the bulk case waits for the world state, in seconds.
+        /// </summary>
+        private const float BulkWaitSeconds = 240f;
+        /// <summary>
+        /// The sizes of the messages the large message case sends each way, in bytes and in sending order.
+        /// </summary>
+        private static readonly int[] LargeMessageBytes = { 16, 4096, 1024 * 1024 + 7, 16 };
+
+        /// <summary>
         /// Every GameObject the case created, destroyed at teardown.
         /// </summary>
         private readonly List<GameObject> _createdObjects = new();
@@ -63,6 +125,22 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The texts the client received, in arrival order.
         /// </summary>
         private readonly List<string> _clientReceivedTexts = new();
+        /// <summary>
+        /// The numbers of the bytes messages the server received, in arrival order.
+        /// </summary>
+        private readonly List<int> _serverReceivedSequences = new();
+        /// <summary>
+        /// The numbers of the bytes messages the client received, in arrival order.
+        /// </summary>
+        private readonly List<int> _clientReceivedSequences = new();
+        /// <summary>
+        /// The lengths of the bytes messages the server received, in arrival order.
+        /// </summary>
+        private readonly List<int> _serverReceivedLengths = new();
+        /// <summary>
+        /// The lengths of the bytes messages the client received, in arrival order.
+        /// </summary>
+        private readonly List<int> _clientReceivedLengths = new();
         /// <summary>
         /// The messages the application logged while a case listened, in order.
         /// </summary>
@@ -79,6 +157,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// How many remote clients, never the host's own, the server has authenticated.
         /// </summary>
         private int _remoteAuthenticatedCount;
+        /// <summary>
+        /// How many bytes messages arrived with bytes that broke the pattern.
+        /// </summary>
+        private int _corruptedBytesMessageCount;
         /// <summary>
         /// The server's transport, which tells the host's own client from a remote one.
         /// </summary>
@@ -104,6 +186,11 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _loggedTexts.Clear();
             _receivedKickReason = null;
             _remoteAuthenticatedCount = 0;
+            _corruptedBytesMessageCount = 0;
+            _serverReceivedSequences.Clear();
+            _clientReceivedSequences.Clear();
+            _serverReceivedLengths.Clear();
+            _clientReceivedLengths.Clear();
             _watchedServerSockets = null;
 
             yield return null;
@@ -740,6 +827,444 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
+        /// Reliable messages from 16 bytes to past 1 MiB, sent both ways in one frame, arrive whole and in order, which takes more than one
+        /// packet of the engine's transmission unit.
+        /// </summary>
+        /// <param name="addressing">The protocol the server listens on and the client dials.</param>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_LargeReliableMessages_ArriveWholeAndInOrder([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket, UnityTransportAddressing.UdpAndWebSocket)] UnityTransportAddressing addressing)
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, secureCommonName: null, out UnityTransportManager clientTransportManager);
+
+            yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
+            Assert.IsTrue(TryGetRemoteClientConnection(serverCoreManager, out Connection remoteClientConnection), "The server holds no remote client.");
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            MessageManager serverMessageManager = serverCoreManager.CoreManager.MessageManager;
+            MessageManager clientMessageManager = clientCoreManager.CoreManager.MessageManager;
+            serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+            clientMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+
+            try
+            {
+                for (int i = 0; i < LargeMessageBytes.Length; i++)
+                {
+                    serverConnection.SendMessage(Channel.Reliable, NewBytesMessage(i, LargeMessageBytes[i]));
+                    remoteClientConnection.SendMessage(Channel.Reliable, NewBytesMessage(i, LargeMessageBytes[i]));
+                }
+
+                yield return WaitUntil(() => _serverReceivedSequences.Count >= LargeMessageBytes.Length && _clientReceivedSequences.Count >= LargeMessageBytes.Length);
+            }
+            finally
+            {
+                serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+                clientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+            }
+
+            int[] expectedSequences = { 0, 1, 2, 3 };
+
+            CollectionAssert.AreEqual(expectedSequences, _serverReceivedSequences, "The server did not receive the client's messages in order.");
+            CollectionAssert.AreEqual(expectedSequences, _clientReceivedSequences, "The client did not receive the server's messages in order.");
+            CollectionAssert.AreEqual(LargeMessageBytes, _serverReceivedLengths, "A message of the client's did not arrive whole.");
+            CollectionAssert.AreEqual(LargeMessageBytes, _clientReceivedLengths, "A message of the server's did not arrive whole.");
+            Assert.AreEqual(0, _corruptedBytesMessageCount, "A message arrived with wrong bytes.");
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+            UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
+
+            Assert.Greater(serverSockets.LargestReliablePacketBytes, (int)serverSockets.Configuration.MaximumTransmissionUnit, "The server never sent a reliable packet that needed splitting.");
+            Assert.Greater(clientSockets.LargestReliablePacketBytes, (int)clientSockets.Configuration.MaximumTransmissionUnit, "The client never sent a reliable packet that needed splitting.");
+        }
+
+        /// <summary>
+        /// A thousand reliable messages sent in one frame, far past the reliable window, all arrive in order while the link stays up and
+        /// unreliable state keeps flowing.
+        /// </summary>
+        /// <param name="isClientSending">True to send from the client to the server, false to send from the server to the client.</param>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_ReliableBurstPastTheWindow_ArrivesInOrder([Values(false, true)] bool isClientSending)
+        {
+            yield return StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager clientTransportManager);
+            Assert.IsTrue(TryGetRemoteClientConnection(serverCoreManager, out Connection remoteClientConnection), "The server holds no remote client.");
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            UnityCoreManager receiverCoreManager = isClientSending ? serverCoreManager : clientCoreManager;
+            Connection senderConnection = isClientSending ? serverConnection : remoteClientConnection;
+            UnityTransportSockets senderSockets = (UnityTransportSockets)(isClientSending ? clientTransportManager : serverCoreManager.GetComponent<UnityTransportManager>()).Transports[0];
+            List<int> receivedSequences = isClientSending ? _serverReceivedSequences : _clientReceivedSequences;
+            List<string> receivedTexts = isClientSending ? _serverReceivedTexts : _clientReceivedTexts;
+
+            MessageManager receiverMessageManager = receiverCoreManager.CoreManager.MessageManager;
+
+            if (isClientSending)
+            {
+                receiverMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+                receiverMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+            }
+            else
+            {
+                receiverMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+                receiverMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+            }
+
+            try
+            {
+                for (int i = 0; i < BurstMessageCount; i++)
+                    senderConnection.SendMessage(Channel.Reliable, NewBytesMessage(i, BurstMessageBytes));
+
+                yield return SendTicksUntil(senderConnection, () => receivedSequences.Count >= BurstMessageCount, MaximumWaitSeconds);
+            }
+            finally
+            {
+                if (isClientSending)
+                {
+                    receiverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+                    receiverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+                }
+                else
+                {
+                    receiverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+                    receiverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+                }
+            }
+
+            Assert.AreEqual(BurstMessageCount, receivedSequences.Count, "Not every message of the burst arrived.");
+
+            for (int i = 0; i < receivedSequences.Count; i++)
+            {
+                if (receivedSequences[i] != i)
+                    Assert.Fail($"The message at position [{i}] was number [{receivedSequences[i]}], so the burst arrived out of order.");
+            }
+
+            Assert.AreEqual(0, _corruptedBytesMessageCount, "A message arrived with wrong bytes.");
+            Assert.IsTrue(IsClientConnected(clientCoreManager), "The link dropped during the burst.");
+            Assert.GreaterOrEqual(receivedTexts.Count, 1, "No unreliable message arrived during the burst.");
+            Assert.AreEqual(0, senderSockets.RefusedUnreliableSendCount, "The driver refused an unreliable send during the burst.");
+        }
+
+        /// <summary>
+        /// A reliable packet under the server's packet limit arrives whole, and one past it gets the client disconnected with a logged warning
+        /// while the server keeps running.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_SendsPacketPastTheLimit_IsDisconnected()
+        {
+            yield return StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager _);
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            // Read on every receive, so it applies to the running server.
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverCoreManager.GetComponent<UnityTransportManager>().Transports[0];
+            serverSockets.MaximumClientPacketBytes = PacketLimitBytes;
+
+            MessageManager serverMessageManager = serverCoreManager.CoreManager.MessageManager;
+            serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+            LogAssert.Expect(LogType.Warning, new Regex("sent a packet larger than"));
+
+            try
+            {
+                serverConnection.SendMessage(Channel.Reliable, NewBytesMessage(0, UnderLimitMessageBytes));
+
+                yield return WaitUntil(() => _serverReceivedSequences.Count >= 1);
+                Assert.AreEqual(1, _serverReceivedSequences.Count, "A split packet under the limit did not arrive.");
+                Assert.AreEqual(UnderLimitMessageBytes, _serverReceivedLengths[0], "A split packet under the limit did not arrive whole.");
+
+                serverConnection.SendMessage(Channel.Reliable, NewBytesMessage(1, OverLimitMessageBytes));
+
+                yield return WaitUntil(() => !IsClientConnected(clientCoreManager) && !TryGetRemoteClientConnection(serverCoreManager, out Connection _));
+            }
+            finally
+            {
+                serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+            }
+
+            Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server still holds the client that went past the limit.");
+            Assert.IsFalse(IsClientConnected(clientCoreManager), "The client's link never dropped after it went past the limit.");
+            Assert.AreEqual(1, _serverReceivedSequences.Count, "The packet past the limit reached the server.");
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server stopped when it dropped the client.");
+        }
+
+        /// <summary>
+        /// A sender whose waiting reliable bytes pass the cap has its link closed with a logged reason, on both peers, and its server keeps running.
+        /// </summary>
+        /// <param name="isClientSending">True for a client that sends too much to the server, false for a server that sends too much to a client.</param>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator ReliableQueuePastTheCap_ClosesTheLinkWithALoggedReason([Values(false, true)] bool isClientSending)
+        {
+            yield return StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager clientTransportManager);
+            Assert.IsTrue(TryGetRemoteClientConnection(serverCoreManager, out Connection remoteClientConnection), "The server holds no remote client.");
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            UnityTransportSockets senderSockets = (UnityTransportSockets)(isClientSending ? clientTransportManager : serverCoreManager.GetComponent<UnityTransportManager>()).Transports[0];
+            Connection senderConnection = isClientSending ? serverConnection : remoteClientConnection;
+            senderSockets.MaximumQueuedReliableBytes = QueueCapBytes;
+
+            MessageManager serverMessageManager = serverCoreManager.CoreManager.MessageManager;
+            MessageManager clientMessageManager = clientCoreManager.CoreManager.MessageManager;
+            serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+            clientMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+            LogAssert.Expect(LogType.Error, new Regex("past the cap"));
+
+            try
+            {
+                senderConnection.SendMessage(Channel.Reliable, NewBytesMessage(0, QueueOverCapMessageBytes));
+
+                yield return WaitUntil(() => !IsClientConnected(clientCoreManager) && !TryGetRemoteClientConnection(serverCoreManager, out Connection _));
+            }
+            finally
+            {
+                serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);
+                clientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+            }
+
+            Assert.IsFalse(IsClientConnected(clientCoreManager), "The client's link never dropped.");
+            Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server still holds the client whose link was closed.");
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server stopped when a link was closed.");
+        }
+
+        /// <summary>
+        /// A client that leaves while the server is still sending it a large reliable message is released without an error, and the next client
+        /// joins and exchanges a message.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_DisconnectsMidTransfer_ServerReleasesItAndServesTheNext()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager firstClientCoreManager = NewPeer("UdpFirstClient", port, $"127.0.0.1:{port}", out UnityTransportManager firstClientTransportManager);
+            UnityCoreManager secondClientCoreManager = NewPeer("UdpSecondClient", port, $"127.0.0.1:{port}", out UnityTransportManager secondClientTransportManager);
+
+            yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, firstClientCoreManager, firstClientTransportManager);
+            Assert.IsTrue(TryGetRemoteClientConnection(serverCoreManager, out Connection firstRemoteClientConnection), "The server holds no remote client.");
+
+            MessageManager firstClientMessageManager = firstClientCoreManager.CoreManager.MessageManager;
+            firstClientMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+
+            try
+            {
+                firstRemoteClientConnection.SendMessage(Channel.Reliable, NewBytesMessage(0, DisconnectTransferBytes));
+
+                for (int i = 0; i < FramesBeforeDisconnect; i++)
+                    yield return null;
+
+                yield return WaitForTask(firstClientTransportManager.Transports[0].DisconnectLocalConnectionAsync(Invoker.Client));
+                yield return WaitUntil(() => !TryGetRemoteClientConnection(serverCoreManager, out Connection _));
+            }
+            finally
+            {
+                firstClientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBytesReceived);
+            }
+
+            Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server still holds the client that left mid transfer.");
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server stopped when a client left.");
+
+            yield return WaitForTask(secondClientTransportManager.StartClientAsync());
+            yield return WaitUntil(() => IsClientAuthenticated(secondClientCoreManager) && TryGetRemoteClientConnection(serverCoreManager, out Connection _));
+
+            Assert.IsTrue(IsClientAuthenticated(secondClientCoreManager), "The second client never authenticated.");
+            Assert.IsTrue(TryGetRemoteClientConnection(serverCoreManager, out Connection secondRemoteClientConnection), "The server does not hold the second client.");
+            Assert.IsTrue(secondClientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection secondServerConnection), "The second client holds no server connection.");
+
+            MessageManager serverMessageManager = serverCoreManager.CoreManager.MessageManager;
+            MessageManager secondClientMessageManager = secondClientCoreManager.CoreManager.MessageManager;
+            serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+            secondClientMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+
+            try
+            {
+                secondServerConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestText { Text = ClientText });
+                secondRemoteClientConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestText { Text = ServerText });
+
+                yield return WaitUntil(() => _serverReceivedTexts.Count >= 1 && _clientReceivedTexts.Count >= 1);
+            }
+            finally
+            {
+                serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+                secondClientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+            }
+
+            CollectionAssert.AreEqual(new[] { ClientText }, _serverReceivedTexts, "The server did not hear the second client.");
+            CollectionAssert.AreEqual(new[] { ServerText }, _clientReceivedTexts, "The second client did not hear the server.");
+        }
+
+        /// <summary>
+        /// A client is sent a 50 MiB reliable world state at once, and it arrives whole while unreliable messages keep arriving.
+        /// </summary>
+        /// <param name="addressing">The protocol both peers use.</param>
+        /// <returns>The coroutine driving the case.</returns>
+        /// <remarks>Explicit, since it moves 50 MiB. It logs the seconds to arrive, the frames it took, the reliable window and the peak managed memory of both peers, which share this process.</remarks>
+        [UnityTest]
+        [Explicit]
+        [Timeout(300000)]
+        public IEnumerator RemoteClient_IsSentABulkWorldState_ArrivesWholeWhileStateFlows([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing)
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, secureCommonName: null, out UnityTransportManager clientTransportManager);
+
+            yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
+            Assert.IsTrue(TryGetRemoteClientConnection(serverCoreManager, out Connection remoteClientConnection), "The server holds no remote client.");
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+            MessageManager clientMessageManager = clientCoreManager.CoreManager.MessageManager;
+            clientMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBulkReceived);
+            clientMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+
+            byte[] bulkBytes = new byte[BulkMessageBytes];
+
+            for (int i = 0; i < bulkBytes.Length; i++)
+                bulkBytes[i] = (byte)(i * BytePatternMultiplier);
+
+            long baselineMemoryBytes = GC.GetTotalMemory(forceFullCollection: true);
+            long peakMemoryBytes = baselineMemoryBytes;
+            int tickCountBeforeArrival = 0;
+            int frameCount = 0;
+            float startSeconds = Time.realtimeSinceStartup;
+
+            try
+            {
+                remoteClientConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestBytes { Sequence = 0, Bytes = new(bulkBytes) });
+
+                float deadlineSeconds = startSeconds + BulkWaitSeconds;
+
+                while (_clientReceivedSequences.Count == 0 && IsClientConnected(clientCoreManager) && Time.realtimeSinceStartup < deadlineSeconds)
+                {
+                    remoteClientConnection.SendMessage(Channel.Unreliable, new UnityTransportPlayTestText { Text = TickText });
+
+                    peakMemoryBytes = Math.Max(peakMemoryBytes, GC.GetTotalMemory(forceFullCollection: false));
+                    frameCount++;
+                    tickCountBeforeArrival = _clientReceivedTexts.Count;
+
+                    yield return null;
+                }
+            }
+            finally
+            {
+                clientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestBytes>(OnClientBulkReceived);
+                clientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+            }
+
+            float arrivalSeconds = Time.realtimeSinceStartup - startSeconds;
+            Debug.Log($"[{nameof(UnityTransportPlayTests)}] bulk world state over [{addressing}]: [{(_clientReceivedLengths.Count > 0 ? _clientReceivedLengths[0] : 0)}] bytes in [{arrivalSeconds:F2}] s over [{frameCount}] frames, reliable window [{UnityTransportSockets.ReliableWindowSize}], peak managed memory [{(peakMemoryBytes - baselineMemoryBytes) / (1024 * 1024)}] MiB over the baseline, [{tickCountBeforeArrival}] unreliable messages received during the transfer, refused unreliable [{serverSockets.RefusedUnreliableSendCount}].");
+
+            Assert.AreEqual(1, _clientReceivedSequences.Count, "The world state did not arrive.");
+            Assert.AreEqual(BulkMessageBytes, _clientReceivedLengths[0], "The world state did not arrive whole.");
+            Assert.AreEqual(0, _corruptedBytesMessageCount, "The world state arrived with wrong bytes.");
+            Assert.IsTrue(IsClientConnected(clientCoreManager), "The client's link dropped during the transfer.");
+            Assert.Greater(tickCountBeforeArrival, 0, "No unreliable message reached the client during the transfer.");
+            Assert.AreEqual(0, serverSockets.RefusedUnreliableSendCount, "The driver refused an unreliable send during the transfer.");
+        }
+
+        /// <summary>
+        /// Builds a message whose bytes follow the pattern <see cref="IsBytesMessageIntact"/> checks.
+        /// </summary>
+        /// <param name="sequence">The message's number.</param>
+        /// <param name="byteCount">How many bytes the message carries.</param>
+        /// <returns>The message.</returns>
+        private static UnityTransportPlayTestBytes NewBytesMessage(int sequence, int byteCount)
+        {
+            byte[] bytes = new byte[byteCount];
+
+            for (int i = 0; i < bytes.Length; i++)
+                bytes[i] = (byte)(i * BytePatternMultiplier + sequence);
+
+            return new UnityTransportPlayTestBytes { Sequence = sequence, Bytes = new(bytes) };
+        }
+
+        /// <summary>
+        /// Returns whether a received message's bytes follow the pattern of <see cref="NewBytesMessage"/>.
+        /// </summary>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        /// <param name="stride">How many bytes apart the checked bytes are, where one checks every byte. The last byte is always checked.</param>
+        /// <returns><see langword="true"/> when every checked byte matches.</returns>
+        private static bool IsBytesMessageIntact(in UnityTransportPlayTestBytes unityTransportPlayTestBytes, int stride)
+        {
+            ArraySegment<byte> bytes = unityTransportPlayTestBytes.Bytes;
+
+            for (int i = 0; i < bytes.Count; i += stride)
+            {
+                if (bytes[i] != (byte)(i * BytePatternMultiplier + unityTransportPlayTestBytes.Sequence))
+                    return false;
+            }
+
+            return bytes.Count == 0 || bytes[bytes.Count - 1] == (byte)((bytes.Count - 1) * BytePatternMultiplier + unityTransportPlayTestBytes.Sequence);
+        }
+
+        /// <summary>
+        /// Sends an unreliable message every frame until a condition holds or the time runs out.
+        /// </summary>
+        /// <param name="senderConnection">The connection to send on.</param>
+        /// <param name="isDone">The condition.</param>
+        /// <param name="seconds">The longest to wait, in seconds.</param>
+        /// <returns>The coroutine driving the wait.</returns>
+        private static IEnumerator SendTicksUntil(Connection senderConnection, Func<bool> isDone, float seconds)
+        {
+            float deadlineSeconds = Time.realtimeSinceStartup + seconds;
+
+            while (!isDone() && Time.realtimeSinceStartup < deadlineSeconds)
+            {
+                senderConnection.SendMessage(Channel.Unreliable, new UnityTransportPlayTestText { Text = TickText });
+
+                yield return null;
+            }
+        }
+
+        /// <summary>
+        /// Records a bytes message the server received, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        private void OnServerBytesReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
+            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _serverReceivedSequences, _serverReceivedLengths, stride: 1);
+
+        /// <summary>
+        /// Records a bytes message the client received, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        private void OnClientBytesReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
+            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _clientReceivedSequences, _clientReceivedLengths, stride: 1);
+
+        /// <summary>
+        /// Records the bulk bytes message the client received, checking one byte in every <see cref="BulkCheckStride"/>, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        private void OnClientBulkReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
+            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _clientReceivedSequences, _clientReceivedLengths, BulkCheckStride);
+
+        /// <summary>
+        /// Records a received bytes message's number and length, counts it when its bytes are wrong, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        /// <param name="receivedSequences">The numbers received so far, which this one is added to.</param>
+        /// <param name="receivedLengths">The lengths received so far, which this one is added to.</param>
+        /// <param name="stride">How many bytes apart the checked bytes are.</param>
+        private void RecordBytesMessage(in MessageContext messageContext, in UnityTransportPlayTestBytes unityTransportPlayTestBytes, List<int> receivedSequences, List<int> receivedLengths, int stride)
+        {
+            if (!IsBytesMessageIntact(unityTransportPlayTestBytes, stride))
+                _corruptedBytesMessageCount++;
+
+            receivedSequences.Add(unityTransportPlayTestBytes.Sequence);
+            receivedLengths.Add(unityTransportPlayTestBytes.Bytes.Count);
+
+            if (messageContext.IsDeserialized && unityTransportPlayTestBytes.Bytes.Array is not null)
+                TrackedArrayPool<byte>.Return(unityTransportPlayTestBytes.Bytes.Array, clearArray: false);
+        }
+
+        /// <summary>
         /// Builds Relay data that points at a loopback port nobody serves, with made-up bytes of the right lengths.
         /// </summary>
         /// <param name="isWebSocket">True for data that says the connection runs over WebSocket.</param>
@@ -1152,6 +1677,25 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The reason the server gave for the refusal.
         /// </summary>
         public string Reason;
+    }
+
+    /// <summary>
+    /// A numbered run of patterned bytes a play mode test's peers send each other, which the receiver reads into an array rented from <c>TrackedArrayPool</c> and returns.
+    /// </summary>
+    [NetworkType]
+    public struct UnityTransportPlayTestBytes : IMessage
+    {
+        /// <inheritdoc/>
+        public bool IsAuthenticationRequired => true;
+
+        /// <summary>
+        /// The message's number among those sent in its direction.
+        /// </summary>
+        public int Sequence;
+        /// <summary>
+        /// The bytes carried.
+        /// </summary>
+        public ArraySegment<byte> Bytes;
     }
 
     /// <summary>

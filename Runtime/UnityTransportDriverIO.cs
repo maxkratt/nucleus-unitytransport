@@ -1,6 +1,6 @@
 #if NUCLEUS_UNITY_TRANSPORT
 using System;
-using CodeBoost.Logging;
+using System.Collections.Generic;
 using CodeBoost.Performance;
 using Unity.Collections;
 using Unity.Networking.Transport;
@@ -9,48 +9,137 @@ using Unity.Networking.Transport.Error;
 namespace Nucleus.Integrations.UnityTransport
 {
     /// <summary>
-    /// The driver calls both sockets make the same way: sending a payload, copying one out of a received event, and reading an address.
+    /// The driver calls both sockets make the same way: sending an unreliable payload, reading reliable pieces, copying a payload out of a received event, and reading an address.
     /// </summary>
     internal static class UnityTransportDriverIO
     {
+        /// <summary>
+        /// The bytes a reliable packet's header adds, which hold <see cref="MorePiecesFlag"/>.
+        /// </summary>
+        internal const int ReliableHeaderBytes = 1;
+        /// <summary>
+        /// The header bit set on a piece of a split reliable packet that has another piece after it.
+        /// </summary>
+        internal const byte MorePiecesFlag = 1;
         /// <summary>
         /// The longest host name a DNS name can be, in characters.
         /// </summary>
         private const int MaximumHostNameLength = 253;
 
         /// <summary>
-        /// Sends one payload on a pipeline as one packet.
+        /// Sends one payload on the unreliable pipeline as one packet.
         /// </summary>
         /// <param name="driver">The driver to send through, updated this frame.</param>
         /// <param name="pipeline">The pipeline to send on.</param>
         /// <param name="networkConnection">The connection to send to.</param>
         /// <param name="payload">The bytes to send, copied into the driver's buffer.</param>
-        /// <param name="isReliable">True when the payload rides the reliable channel, whose refusals are logged.</param>
         /// <returns><see langword="true"/> when the driver took the payload.</returns>
-        internal static bool TrySend(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection, ArraySegment<byte> payload, bool isReliable)
+        /// <remarks>A payload longer than the driver carries is refused by the end of the send, which aborts it.</remarks>
+        internal static bool TrySendUnreliable(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection, ArraySegment<byte> payload)
         {
             int statusCode = driver.BeginSend(pipeline, networkConnection, out DataStreamWriter writer, payload.Count);
 
-            if (statusCode == (int)StatusCode.Success)
-            {
-                if (writer.WriteBytes(new Span<byte>(payload.Array, payload.Offset, payload.Count)))
-                {
-                    statusCode = driver.EndSend(writer);
+            if (statusCode != (int)StatusCode.Success)
+                return false;
 
-                    if (statusCode >= 0)
-                        return true;
-                }
-                else
+            writer.WriteBytes(new Span<byte>(payload.Array, payload.Offset, payload.Count));
+
+            return driver.EndSend(writer) >= 0;
+        }
+
+        /// <summary>
+        /// Reads one reliable packet of the driver, joining it to the pieces of its split packet received before.
+        /// </summary>
+        /// <param name="reader">The reader of a data event on the reliable pipeline.</param>
+        /// <param name="networkConnection">The connection the packet arrived on.</param>
+        /// <param name="splitPackets">The socket's split packets, which a piece is added to.</param>
+        /// <param name="maximumPacketBytes">The largest packet accepted, or <see cref="UnityTransportSockets.UnsetMaximumClientPacketBytes"/> for no limit.</param>
+        /// <param name="payload">The packet's bytes, in an array rented from <see cref="TrackedArrayPool{T0}"/> which the packet it is handed to owns.</param>
+        /// <param name="isOverLimit"><see langword="true"/> when the packet would pass <paramref name="maximumPacketBytes"/>; the pieces joined so far have then been released, and the sender should be dropped.</param>
+        /// <returns><see langword="true"/> when the packet completed one.</returns>
+        internal static bool TryReadReliablePacket(ref DataStreamReader reader, NetworkConnection networkConnection, Dictionary<NetworkConnection, ArraySegment<byte>> splitPackets, uint maximumPacketBytes, out ArraySegment<byte> payload, out bool isOverLimit)
+        {
+            payload = default;
+            isOverLimit = false;
+
+            // A peer running this transport always sends a header, so a shorter packet is not one.
+            if (reader.Length < ReliableHeaderBytes)
+                return false;
+
+            byte header = reader.ReadByte();
+            int pieceBytes = reader.Length - ReliableHeaderBytes;
+            bool hasMorePieces = (header & MorePiecesFlag) != 0;
+            ArraySegment<byte> splitPacket = default;
+            bool isJoining = splitPackets.Count > 0 && splitPackets.TryGetValue(networkConnection, out splitPacket);
+
+            if (!hasMorePieces && !isJoining)
+            {
+                if (maximumPacketBytes is not UnityTransportSockets.UnsetMaximumClientPacketBytes && (uint)pieceBytes > maximumPacketBytes)
                 {
-                    driver.AbortSend(writer);
-                    statusCode = (int)StatusCode.NetworkPacketOverflow;
+                    isOverLimit = true;
+
+                    return false;
                 }
+
+                byte[] bytes = TrackedArrayPool<byte>.Rent(pieceBytes);
+                reader.ReadBytes(new Span<byte>(bytes, 0, pieceBytes));
+                payload = new(bytes, 0, pieceBytes);
+
+                return true;
             }
 
-            if (isReliable)
-                Logger<UnityTransportSockets>.LogError($"Unity Transport refused a reliable packet of [{payload.Count}] bytes: [{(StatusCode)statusCode}].");
+            // Checked before anything is copied, so a packet past the limit never grows the buffer.
+            if (maximumPacketBytes is not UnityTransportSockets.UnsetMaximumClientPacketBytes && (ulong)splitPacket.Count + (ulong)pieceBytes > maximumPacketBytes)
+            {
+                DiscardSplitPacket(splitPackets, networkConnection);
+                isOverLimit = true;
 
-            return false;
+                return false;
+            }
+
+            byte[] splitBytes = splitPacket.Array ?? TrackedArrayPool<byte>.Rent(pieceBytes * 2);
+            int splitLength = splitPacket.Count;
+
+            if (splitBytes.Length < splitLength + pieceBytes)
+                TrackedArrayPool<byte>.ResizeWithoutClearing(ref splitBytes, Math.Max(splitBytes.Length * 2, splitLength + pieceBytes));
+
+            reader.ReadBytes(new Span<byte>(splitBytes, splitLength, pieceBytes));
+            splitLength += pieceBytes;
+
+            if (hasMorePieces)
+            {
+                splitPackets[networkConnection] = new(splitBytes, 0, splitLength);
+
+                return false;
+            }
+
+            splitPackets.Remove(networkConnection);
+            payload = new(splitBytes, 0, splitLength);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Returns the pieces received so far of a closed connection's split reliable packet, which will never be completed.
+        /// </summary>
+        /// <param name="splitPackets">The socket's split packets.</param>
+        /// <param name="networkConnection">The closed connection.</param>
+        internal static void DiscardSplitPacket(Dictionary<NetworkConnection, ArraySegment<byte>> splitPackets, NetworkConnection networkConnection)
+        {
+            if (splitPackets.Remove(networkConnection, out ArraySegment<byte> splitPacket))
+                TrackedArrayPool<byte>.Return(splitPacket.Array, clearArray: false);
+        }
+
+        /// <summary>
+        /// Returns the pieces of every split reliable packet.
+        /// </summary>
+        /// <param name="splitPackets">The socket's split packets, which are emptied.</param>
+        internal static void DiscardSplitPackets(Dictionary<NetworkConnection, ArraySegment<byte>> splitPackets)
+        {
+            foreach (KeyValuePair<NetworkConnection, ArraySegment<byte>> splitPacket in splitPackets)
+                TrackedArrayPool<byte>.Return(splitPacket.Value.Array, clearArray: false);
+
+            splitPackets.Clear();
         }
 
         /// <summary>

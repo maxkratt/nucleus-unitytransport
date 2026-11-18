@@ -14,6 +14,7 @@ using Unity.Networking.Transport;
 using Unity.Networking.Transport.Error;
 using Unity.Networking.Transport.Relay;
 using Unity.Networking.Transport.TLS;
+using Unity.Networking.Transport.Utilities;
 
 namespace Nucleus.Integrations.UnityTransport
 {
@@ -23,8 +24,9 @@ namespace Nucleus.Integrations.UnityTransport
     /// <remarks>
     /// A pair of sockets on <see cref="SocketPairTransport{T0,T1}"/>, each owning its own <see cref="NetworkDriver"/>, updated and drained
     /// on the network loop thread when the socket receives, and flushed once a frame. The pipeline a packet arrives on says which channel
-    /// it rides, so no header byte is added. The reliable channel rides Unity Transport's reliable sequenced pipeline and the unreliable
-    /// channel its plain one.
+    /// it rides, so an unreliable packet carries no header byte. The reliable channel rides Unity Transport's reliable sequenced pipeline
+    /// and the unreliable channel its plain one. A reliable packet longer than the pipeline carries is sent in pieces, and each piece
+    /// carries one header byte marking whether another follows.
     /// </remarks>
     public class UnityTransportSockets : SocketPairTransport<UnityTransportServerSocket, UnityTransportClientSocket>, INetworkLoopStepCallback
     {
@@ -85,6 +87,11 @@ namespace Nucleus.Integrations.UnityTransport
         /// <remarks>Ignored on WebGL, where the browser decides. Read at the next client start.</remarks>
         public string CaCertificatePem;
         /// <summary>
+        /// The largest packet the server accepts from a client, in bytes; a client that sends a larger one is disconnected.
+        /// </summary>
+        /// <remarks><see cref="UnsetMaximumClientPacketBytes"/> sets no limit, and the engine's own limit then applies. Read on every receive.</remarks>
+        public uint MaximumClientPacketBytes = UnsetMaximumClientPacketBytes;
+        /// <summary>
         /// An optional gate every client asking to connect passes before the engine sees it, such as a ban list, or <see langword="null"/>
         /// to accept anyone while the server has room.
         /// </summary>
@@ -96,10 +103,15 @@ namespace Nucleus.Integrations.UnityTransport
         public ConnectingClientFilterHandler ConnectingClientFilter;
         /// <inheritdoc/>
         /// <remarks>
-        /// Zero, because the engine's transmission unit is set at each start to what the driver can carry on its reliable pipeline after
-        /// its own headers, which is the smaller of the two pipelines.
+        /// One, the header byte a reliable packet carries to mark its last piece; an unreliable packet carries none. The engine's
+        /// transmission unit is set at each start to what the driver can carry on its reliable pipeline after its own headers, which is the
+        /// smaller of the two pipelines.
         /// </remarks>
-        public override uint DatagramOverheadBytes => 0;
+        public override uint DatagramOverheadBytes => UnityTransportDriverIO.ReliableHeaderBytes;
+        /// <summary>
+        /// How many unreliable sends Unity Transport has refused since this transport was added, each of which was dropped.
+        /// </summary>
+        public int RefusedUnreliableSendCount { get; internal set; }
         /// <summary>
         /// The largest reliable packet the engine has handed this transport since it was added, in bytes.
         /// </summary>
@@ -113,9 +125,18 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         public const string AddressArgument = "address";
         /// <summary>
+        /// The <see cref="MaximumClientPacketBytes"/> that sets no limit.
+        /// </summary>
+        public const uint UnsetMaximumClientPacketBytes = 0;
+        /// <summary>
         /// True when <see cref="RelayServerData"/> says the Relay connection runs over WebSocket.
         /// </summary>
         internal bool IsRelayWebSocket => RelayServerData is { IsWebSocket: 1 };
+        /// <summary>
+        /// The most reliable bytes a link may have waiting for room in the driver, past which the link is closed.
+        /// </summary>
+        /// <remarks>A field only so that tests can lower it.</remarks>
+        internal int MaximumQueuedReliableBytes = DefaultMaximumQueuedReliableBytes;
         /// <summary>
         /// True on a WebGL player, where UDP does not exist and a server can only listen through Relay over WebSocket.
         /// </summary>
@@ -128,6 +149,15 @@ namespace Nucleus.Integrations.UnityTransport
         /// The name read as the IPv4 loopback address wherever an address is accepted; any other text that is not an IP address is a host name the driver looks up.
         /// </summary>
         internal const string LocalhostText = "localhost";
+        /// <summary>
+        /// The reliable packets each link may have in flight.
+        /// </summary>
+        /// <remarks>A constant, because both peers must use the same window.</remarks>
+        internal const int ReliableWindowSize = 128;
+        /// <summary>
+        /// The initial value of <see cref="MaximumQueuedReliableBytes"/>, in bytes.
+        /// </summary>
+        internal const int DefaultMaximumQueuedReliableBytes = 64 * 1024 * 1024;
         /// <summary>
         /// The conditions to simulate, or <see langword="null"/> for none.
         /// </summary>
@@ -246,6 +276,7 @@ namespace Nucleus.Integrations.UnityTransport
             int disconnectTimeoutMilliseconds = (int)(connectedTimeoutSeconds * 1000d);
 
             networkSettings.WithNetworkConfigParameters(connectTimeoutMS: connectTimeoutMilliseconds, maxConnectAttempts: maximumConnectAttempts, disconnectTimeoutMS: disconnectTimeoutMilliseconds);
+            networkSettings.WithReliableStageParameters(windowSize: ReliableWindowSize);
 
             if (Addressing is UnityTransportAddressing.Relay)
             {

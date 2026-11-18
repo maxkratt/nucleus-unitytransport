@@ -1,5 +1,12 @@
 # Changelog
 
+## Nucleus Unity Transport 0.3.0
+- Reliable messages can be any size. Large ones are split to the link's payload size and reassembled in order; a world state of tens of megabytes arrives whole while normal traffic keeps flowing.
+- When the reliable window (128 packets) is full, packets queue per link instead of failing. A link with more than 64 MiB queued is closed and the reason logged.
+- Added `UnityTransportSockets.MaximumClientPacketBytes`. A client sending a larger packet is disconnected, checked before the packet is reassembled.
+- Added `RefusedUnreliableSendCount`.
+- Send, receive, reassembly and queue draining don't allocate once warmed up.
+
 ## Nucleus Unity Transport 0.2.0
 - Added WebSocket, for WebGL builds. A WebGL player can only join over WebSocket, and can only host through Relay over secure WebSocket.
 - Added UDP and WebSocket together on one server and port, so desktop and browser players can share a session.
