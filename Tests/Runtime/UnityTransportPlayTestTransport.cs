@@ -1,8 +1,10 @@
 #if NUCLEUS_UNITY_TRANSPORT
+using System;
 using System.Threading.Tasks;
 using Nucleus.Integrations.Unity.Transports;
 using Nucleus.Managers.Core;
 using Nucleus.Transports;
+using Unity.Networking.Transport.Relay;
 
 namespace Nucleus.Integrations.UnityTransport.Tests
 {
@@ -19,6 +21,31 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The port the peer's server listens on.
         /// </summary>
         public ushort Port;
+        /// <summary>
+        /// How the peer's server listens and its client dials.
+        /// </summary>
+        public UnityTransportAddressing Addressing;
+        /// <summary>
+        /// The Relay data the peer uses under <see cref="UnityTransportAddressing.Relay"/>, or <see langword="null"/> for none.
+        /// </summary>
+        [NonSerialized]
+        public RelayServerData? RelayServerData;
+        /// <summary>
+        /// The certificate the peer's server presents, or <see langword="null"/> for a plain server.
+        /// </summary>
+        public string ServerCertificatePem;
+        /// <summary>
+        /// The private key of <see cref="ServerCertificatePem"/>.
+        /// </summary>
+        public string ServerPrivateKeyPem;
+        /// <summary>
+        /// The common name the peer's client expects of the server, or <see langword="null"/> for a plain client.
+        /// </summary>
+        public string ServerCommonName;
+        /// <summary>
+        /// The certificate authority the peer's secure client trusts, or <see langword="null"/> for the platform's trust store.
+        /// </summary>
+        public string CaCertificatePem;
 
         /// <inheritdoc/>
         public override async Task<Transport> AddToAsync(CoreManager coreManager)
@@ -26,6 +53,12 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             UnityTransportSockets unityTransportSockets = (UnityTransportSockets)await coreManager.TransportManager.AddTransportAsync<UnityTransportSockets>();
 
             unityTransportSockets.ServerAddress = ServerAddress;
+            unityTransportSockets.Addressing = Addressing;
+            unityTransportSockets.RelayServerData = RelayServerData;
+            unityTransportSockets.ServerCertificatePem = ServerCertificatePem;
+            unityTransportSockets.ServerPrivateKeyPem = ServerPrivateKeyPem;
+            unityTransportSockets.ServerCommonName = ServerCommonName;
+            unityTransportSockets.CaCertificatePem = CaCertificatePem;
             unityTransportSockets.SetPort(Port);
             unityTransportSockets.SetBindAddress(UnityTransportSockets.LocalhostText);
 

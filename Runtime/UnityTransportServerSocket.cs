@@ -11,14 +11,17 @@ using Nucleus.Transports.Sockets;
 using Unity.Collections;
 using Unity.Networking.Transport;
 using Unity.Networking.Transport.Error;
+using Unity.Networking.Transport.Relay;
 
 namespace Nucleus.Integrations.UnityTransport
 {
     /// <summary>
-    /// The server half of <see cref="UnityTransportSockets"/>: listens on its own <see cref="NetworkDriver"/> and treats every client the
-    /// driver accepts, and this peer's own client paired in process, as an ordinary remote Connection.
+    /// The server half of <see cref="UnityTransportSockets"/>: listens on its own <see cref="MultiNetworkDriver"/>, one driver per protocol
+    /// of <see cref="UnityTransportSockets.Addressing"/>, and treats every client a driver accepts, and this peer's own client paired in
+    /// process, as an ordinary remote Connection.
     /// </summary>
     /// <remarks>
+    /// A driver connection carries the id of its driver, so connections of different drivers never collide as keys.
     /// This peer's own client is keyed by <c>default(NetworkConnection)</c>, which no driver connection equals, and its roster entry is the
     /// client socket's own Connection, which this socket only borrows.
     /// </remarks>
@@ -31,15 +34,16 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// True while the server is listening.
         /// </summary>
-        internal bool IsListening => _driver.IsCreated;
+        internal bool IsListening => _driver.DriverCount > 0;
         /// <summary>
         /// The transport this socket belongs to, which holds the settings it reads.
         /// </summary>
         private UnityTransportSockets _unityTransportSockets;
         /// <summary>
-        /// The driver the server listens on, not created while the server is stopped.
+        /// The drivers the server listens on, none added while the server is stopped.
         /// </summary>
-        private NetworkDriver _driver;
+        /// <remarks>Every driver creates its pipelines in the same order, so the two pipeline fields below name them on all of them.</remarks>
+        private MultiNetworkDriver _driver;
         /// <summary>
         /// The pipeline the reliable channel rides.
         /// </summary>
@@ -48,6 +52,14 @@ namespace Nucleus.Integrations.UnityTransport
         /// The pipeline the unreliable channel rides.
         /// </summary>
         private NetworkPipeline _unreliablePipeline;
+        /// <summary>
+        /// The last status read from the Relay driver, so a change is logged once.
+        /// </summary>
+        private RelayConnectionStatus _relayConnectionStatus = RelayConnectionStatus.NotEstablished;
+        /// <summary>
+        /// True while the server listens through a Relay allocation, whose status is read after each update.
+        /// </summary>
+        private bool _isRelay;
         /// <summary>
         /// Remote clients by the driver connection carrying them.
         /// </summary>
@@ -188,7 +200,10 @@ namespace Nucleus.Integrations.UnityTransport
 
             bool isReliable = outgoingPacket.Channel is Channel.Reliable;
 
-            if (UnityTransportDriverIO.TrySend(ref _driver, isReliable ? _reliablePipeline : _unreliablePipeline, networkConnection, outgoingPacket.Payload, isReliable))
+            // A copy shares the driver's native state, so a send through it is the driver's own.
+            NetworkDriver driver = _driver.GetDriverForConnection(networkConnection);
+
+            if (UnityTransportDriverIO.TrySend(ref driver, isReliable ? _reliablePipeline : _unreliablePipeline, networkConnection, outgoingPacket.Payload, isReliable))
                 Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
             else
                 Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
@@ -222,6 +237,9 @@ namespace Nucleus.Integrations.UnityTransport
                 return;
 
             _driver.ScheduleUpdate().Complete();
+
+            if (_isRelay && !IsRelayAllocationValid())
+                return;
 
             NetworkConnection acceptedNetworkConnection;
 
@@ -264,9 +282,14 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
-        /// Creates the driver, binds it to <see cref="Configuration.Port"/> and listens.
+        /// Creates one driver per protocol of <see cref="UnityTransportSockets.Addressing"/>, binds each to <see cref="Configuration.Port"/>
+        /// and listens.
         /// </summary>
         /// <returns>The result of the start.</returns>
+        /// <remarks>
+        /// Under Relay the driver binds to no port of its own and reports started at once, since the allocation is confirmed later. The
+        /// engine's transmission unit is the smallest reliable payload any driver carries.
+        /// </remarks>
         private ConnectionStateChangeResult Start()
         {
             if (IsListening)
@@ -276,29 +299,66 @@ namespace Nucleus.Integrations.UnityTransport
             RecycleConnection();
 
             Configuration configuration = _unityTransportSockets.Configuration;
+            UnityTransportAddressing addressing = _unityTransportSockets.Addressing;
+            bool isRelay = addressing is UnityTransportAddressing.Relay;
 
-            if (!UnityTransportDriverIO.TryParseEndpoint(configuration.BindAddress, configuration.Port, out NetworkEndpoint bindEndpoint, isPortForced: true))
+            if (isRelay && _unityTransportSockets.RelayServerData is null)
+            {
+                Logger<UnityTransportServerSocket>.LogError($"The server cannot start under Relay: set [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.RelayServerData)}].");
+
+                return FailStart();
+            }
+
+            if (UnityTransportSockets.IsWebGlPlayer && !(isRelay && _unityTransportSockets.IsRelayWebSocket))
+            {
+                Logger<UnityTransportServerSocket>.LogError($"A WebGL player cannot listen on [{addressing}]. It can only host through Relay over WebSocket.");
+
+                return FailStart();
+            }
+
+            NetworkEndpoint bindEndpoint = NetworkEndpoint.AnyIpv4;
+
+            if (!isRelay && (!UnityTransportDriverIO.TryParseEndpoint(configuration.BindAddress, configuration.Port, out bindEndpoint, out string bindHostName, out ushort _, isPortForced: true) || bindHostName is not null))
             {
                 Logger<UnityTransportServerSocket>.LogError($"The bind address [{configuration.BindAddress}] could not be read.");
-                UnityTransportSockets.ChangeLocalState(TransportManager, Invoker.Server, LocalConnectionState.Disconnected, Connection);
 
-                return ConnectionStateChangeResult.UnspecifiedError;
+                return FailStart();
             }
 
-            _unityTransportSockets.CreateDriver(out _driver, out _reliablePipeline, out _unreliablePipeline);
+            _driver = MultiNetworkDriver.Create();
 
-            if (_driver.Bind(bindEndpoint) != 0 || _driver.Listen() != 0)
+            int minimumPayloadBytes = int.MaxValue;
+            bool isStarted;
+
+            // Malformed security settings, such as a certificate that is not PEM, make the driver's creation throw.
+            try
             {
-                Logger<UnityTransportServerSocket>.LogError($"The server could not listen on [{bindEndpoint}].");
-                ReleaseDriver();
-                UnityTransportSockets.ChangeLocalState(TransportManager, Invoker.Server, LocalConnectionState.Disconnected, Connection);
-
-                return ConnectionStateChangeResult.UnspecifiedError;
+                isStarted = addressing switch
+                {
+                    UnityTransportAddressing.WebSocket => TryAddDriver(isWebSocket: true, bindEndpoint, ref minimumPayloadBytes),
+                    UnityTransportAddressing.UdpAndWebSocket => TryAddDriver(isWebSocket: false, bindEndpoint, ref minimumPayloadBytes) && TryAddDriver(isWebSocket: true, bindEndpoint, ref minimumPayloadBytes),
+                    _ => TryAddDriver(isWebSocket: false, bindEndpoint, ref minimumPayloadBytes)
+                };
             }
+            catch (Exception exception)
+            {
+                Logger<UnityTransportServerSocket>.LogError($"The server driver could not be created, so check [{nameof(UnityTransportSockets.ServerCertificatePem)}], [{nameof(UnityTransportSockets.ServerPrivateKeyPem)}] and [{nameof(UnityTransportSockets.RelayServerData)}]: [{exception.Message}]");
+                isStarted = false;
+            }
+
+            if (!isStarted)
+                return FailStart();
+
+            _unityTransportSockets.Configuration.MaximumTransmissionUnit = (ushort)minimumPayloadBytes;
+            _isRelay = isRelay;
+            _relayConnectionStatus = RelayConnectionStatus.NotEstablished;
 
             if (TryDriveLocalStateTo(Invoker.Server, LocalConnectionState.Connected))
             {
-                Logger<UnityTransportServerSocket>.LogInformation($"Unity Transport server listening on [{bindEndpoint}].");
+                if (isRelay)
+                    Logger<UnityTransportServerSocket>.LogInformation($"Unity Transport server started through Relay, with a transmission unit of [{minimumPayloadBytes}] bytes. The allocation is confirmed when the Relay server answers.");
+                else
+                    Logger<UnityTransportServerSocket>.LogInformation($"Unity Transport server listening on [{bindEndpoint}] over [{addressing}], with a transmission unit of [{minimumPayloadBytes}] bytes.");
 
                 return ConnectionStateChangeResult.Success;
             }
@@ -306,6 +366,76 @@ namespace Nucleus.Integrations.UnityTransport
             Stop();
 
             return ConnectionStateChangeResult.UnspecifiedError;
+        }
+
+        /// <summary>
+        /// Creates a driver, binds it, listens and adds it to the multi driver.
+        /// </summary>
+        /// <param name="isWebSocket">True to listen on WebSocket, false on UDP. Under Relay the Relay data decides.</param>
+        /// <param name="bindEndpoint">The endpoint to bind to.</param>
+        /// <param name="minimumPayloadBytes">The smallest reliable payload of the drivers added so far, which this driver's lowers when it is smaller.</param>
+        /// <returns><see langword="true"/> when the driver is listening and added.</returns>
+        private bool TryAddDriver(bool isWebSocket, NetworkEndpoint bindEndpoint, ref int minimumPayloadBytes)
+        {
+            int reliablePayloadBytes = _unityTransportSockets.CreateDriver(isServer: true, isWebSocket, out NetworkDriver driver, out NetworkPipeline reliablePipeline, out NetworkPipeline unreliablePipeline);
+
+            if (driver.Bind(bindEndpoint) != 0 || driver.Listen() != 0)
+            {
+                Logger<UnityTransportServerSocket>.LogError($"The server could not listen on [{bindEndpoint}] over [{(isWebSocket ? "WebSocket" : "UDP")}].");
+                driver.Dispose();
+
+                return false;
+            }
+
+            _driver.AddDriver(driver);
+
+            _reliablePipeline = reliablePipeline;
+            _unreliablePipeline = unreliablePipeline;
+            minimumPayloadBytes = Math.Min(minimumPayloadBytes, reliablePayloadBytes);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Releases whatever a failed start created and walks the server's state back down.
+        /// </summary>
+        /// <returns>The result of a failed start.</returns>
+        private ConnectionStateChangeResult FailStart()
+        {
+            ReleaseDriver();
+            UnityTransportSockets.ChangeLocalState(TransportManager, Invoker.Server, LocalConnectionState.Disconnected, Connection);
+
+            return ConnectionStateChangeResult.UnspecifiedError;
+        }
+
+        /// <summary>
+        /// Reads the Relay allocation's status after an update, logging a change, and stops the server when the allocation is invalid.
+        /// </summary>
+        /// <returns><see langword="false"/> when the allocation was invalid and the server stopped.</returns>
+        /// <remarks>An invalid allocation raises no driver event, so the status is read after each update.</remarks>
+        private bool IsRelayAllocationValid()
+        {
+            RelayConnectionStatus relayConnectionStatus = _driver.GetDriver(1).GetRelayConnectionStatus();
+
+            if (relayConnectionStatus == _relayConnectionStatus)
+                return true;
+
+            _relayConnectionStatus = relayConnectionStatus;
+
+            if (relayConnectionStatus is RelayConnectionStatus.Established)
+            {
+                Logger<UnityTransportServerSocket>.LogInformation("The Relay allocation is established.");
+
+                return true;
+            }
+
+            if (relayConnectionStatus is not RelayConnectionStatus.AllocationInvalid)
+                return true;
+
+            Logger<UnityTransportServerSocket>.LogError("The Relay allocation is invalid, because it was refused or timed out, so the server stopped.");
+            Stop();
+
+            return false;
         }
 
         /// <summary>
@@ -552,6 +682,7 @@ namespace Nucleus.Integrations.UnityTransport
                 _driver.Dispose();
 
             _driver = default;
+            _isRelay = false;
             _connectionsByNetworkConnection.Clear();
             _networkConnectionsByConnection.Clear();
             _departedNetworkConnections.Clear();

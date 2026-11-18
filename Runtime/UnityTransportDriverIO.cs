@@ -14,6 +14,11 @@ namespace Nucleus.Integrations.UnityTransport
     internal static class UnityTransportDriverIO
     {
         /// <summary>
+        /// The longest host name a DNS name can be, in characters.
+        /// </summary>
+        private const int MaximumHostNameLength = 253;
+
+        /// <summary>
         /// Sends one payload on a pipeline as one packet.
         /// </summary>
         /// <param name="driver">The driver to send through, updated this frame.</param>
@@ -63,16 +68,20 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
-        /// Reads an IPv4 or IPv6 address, with or without a port, into an endpoint.
+        /// Reads an IPv4 or IPv6 address, or a host name, with or without a port.
         /// </summary>
-        /// <param name="text">The address, such as <c>203.0.113.7</c>, <c>203.0.113.7:7777</c>, <c>2001:db8::7</c> or <c>[2001:db8::7]:7777</c>. <c>localhost</c> is the IPv4 loopback, and empty or <see langword="null"/> is every IPv4 interface.</param>
+        /// <param name="text">The address, such as <c>203.0.113.7</c>, <c>203.0.113.7:7777</c>, <c>2001:db8::7</c>, <c>[2001:db8::7]:7777</c> or <c>game.example.com:7777</c>. <c>localhost</c> is the IPv4 loopback, and empty or <see langword="null"/> is every IPv4 interface.</param>
         /// <param name="defaultPort">The port used when <paramref name="text"/> names none.</param>
-        /// <param name="endpoint">The endpoint read.</param>
+        /// <param name="endpoint">The endpoint read, or <c>default</c> when <paramref name="text"/> was a host name.</param>
+        /// <param name="hostName">The host name when <paramref name="text"/> was one, which the driver looks up, otherwise <see langword="null"/>.</param>
+        /// <param name="port">The port read, or <paramref name="defaultPort"/>.</param>
         /// <param name="isPortForced">True to use <paramref name="defaultPort"/> even when <paramref name="text"/> names a port.</param>
-        /// <returns><see langword="true"/> when <paramref name="text"/> was an address. Host names are not looked up.</returns>
-        internal static bool TryParseEndpoint(string text, ushort defaultPort, out NetworkEndpoint endpoint, bool isPortForced)
+        /// <returns><see langword="true"/> when <paramref name="text"/> was an address or a plausible host name.</returns>
+        internal static bool TryParseEndpoint(string text, ushort defaultPort, out NetworkEndpoint endpoint, out string hostName, out ushort port, bool isPortForced)
         {
             endpoint = default;
+            hostName = null;
+            port = defaultPort;
 
             if (string.IsNullOrWhiteSpace(text))
             {
@@ -111,8 +120,6 @@ namespace Nucleus.Integrations.UnityTransport
                 portText = text.Substring(separatorIndex + 1);
             }
 
-            ushort port = defaultPort;
-
             if (portText is not null)
             {
                 if (!ushort.TryParse(portText, out ushort parsedPort))
@@ -129,7 +136,16 @@ namespace Nucleus.Integrations.UnityTransport
                 return true;
             }
 
-            return NetworkEndpoint.TryParse(hostText, port, out endpoint);
+            if (NetworkEndpoint.TryParse(hostText, port, out endpoint))
+                return true;
+
+            // Colons belong to IPv6 addresses only, so text with them that is none is not a host name either.
+            if (hostText.Length is 0 or > MaximumHostNameLength || hostText.IndexOf(':') >= 0)
+                return false;
+
+            hostName = hostText;
+
+            return true;
         }
     }
 }

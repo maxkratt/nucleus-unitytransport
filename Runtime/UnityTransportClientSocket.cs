@@ -1,4 +1,5 @@
 #if NUCLEUS_UNITY_TRANSPORT
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using CodeBoost.Logging;
@@ -13,8 +14,8 @@ using Unity.Networking.Transport.Error;
 namespace Nucleus.Integrations.UnityTransport
 {
     /// <summary>
-    /// The client half of <see cref="UnityTransportSockets"/>: dials <see cref="UnityTransportSockets.ServerAddress"/> on its own
-    /// <see cref="NetworkDriver"/>, or pairs in process with this peer's own server.
+    /// The client half of <see cref="UnityTransportSockets"/>: dials <see cref="UnityTransportSockets.ServerAddress"/>, or the Relay server,
+    /// on its own <see cref="NetworkDriver"/>, or pairs in process with this peer's own server.
     /// </summary>
     /// <remarks>Inbound packets are attributed to the server socket's Connection, which is what the engine expects of a client.</remarks>
     public class UnityTransportClientSocket : CommonSocket
@@ -219,10 +220,14 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
-        /// Pairs with this peer's own server when it runs, or when no address is set, otherwise creates the driver and starts connecting to
+        /// Pairs with this peer's own server when it runs, otherwise creates the driver and starts connecting through Relay or to
         /// <see cref="UnityTransportSockets.ServerAddress"/>.
         /// </summary>
         /// <returns>The result of the start. A dialled link is still connecting when this returns.</returns>
+        /// <remarks>
+        /// The order is this peer's own server, then the Relay data under Relay, then the address, and a client with none of them refuses
+        /// to start.
+        /// </remarks>
         private ConnectionStateChangeResult Start()
         {
             if (_isLoopback || _driver.IsCreated)
@@ -237,22 +242,69 @@ namespace Nucleus.Integrations.UnityTransport
             ClearCollection(IncomingPackets);
 
             string serverAddress = _unityTransportSockets.ServerAddress;
+            bool isRelay = _unityTransportSockets.Addressing is UnityTransportAddressing.Relay;
 
             // A peer running its own server only ever joins that server, so an address left over from an earlier join is ignored.
             if (serverSocket.IsListening)
             {
-                if (!string.IsNullOrWhiteSpace(serverAddress))
+                if (!isRelay && !string.IsNullOrWhiteSpace(serverAddress))
                     Logger<UnityTransportClientSocket>.LogWarning($"Ignoring the address [{serverAddress}] because this peer is running a server, whose client joins it. Stop the server first to join another.");
 
                 return StartLoopback(serverSocket);
             }
 
-            if (string.IsNullOrWhiteSpace(serverAddress))
-                return StartLoopback(serverSocket);
-
-            if (!UnityTransportDriverIO.TryParseEndpoint(serverAddress, _unityTransportSockets.Configuration.Port, out NetworkEndpoint serverEndpoint, isPortForced: false))
+            if (isRelay)
             {
-                Logger<UnityTransportClientSocket>.LogError($"[{serverAddress}] is not an IP address, such as 203.0.113.7:7777 or [2001:db8::7]:7777. Host names are not looked up.");
+                if (_unityTransportSockets.RelayServerData is null)
+                {
+                    Logger<UnityTransportClientSocket>.LogError($"The client cannot start under Relay: set [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.RelayServerData)}].");
+
+                    return ConnectionStateChangeResult.UnspecifiedError;
+                }
+
+                return Dial(_unityTransportSockets.IsRelayWebSocket, _unityTransportSockets.RelayServerData.Value.Endpoint, hostName: null, port: 0);
+            }
+
+            if (string.IsNullOrWhiteSpace(serverAddress))
+            {
+                Logger<UnityTransportClientSocket>.LogError($"No server to join. Set [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.ServerAddress)}] or [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.RelayServerData)}], or start this peer's server first.");
+
+                return ConnectionStateChangeResult.UnspecifiedError;
+            }
+
+            if (!UnityTransportDriverIO.TryParseEndpoint(serverAddress, _unityTransportSockets.Configuration.Port, out NetworkEndpoint serverEndpoint, out string hostName, out ushort port, isPortForced: false))
+            {
+                Logger<UnityTransportClientSocket>.LogError($"[{serverAddress}] is not an IP address or a host name, such as 203.0.113.7:7777, [2001:db8::7]:7777 or game.example.com:7777.");
+
+                return ConnectionStateChangeResult.UnspecifiedError;
+            }
+
+            UnityTransportAddressing addressing = _unityTransportSockets.Addressing;
+            bool isWebSocket = addressing is UnityTransportAddressing.WebSocket || (addressing is UnityTransportAddressing.UdpAndWebSocket && UnityTransportSockets.IsWebGlPlayer);
+
+            // A secure WebSocket on WebGL connects to the common name and uses only the port of the address.
+            if (UnityTransportSockets.IsWebGlPlayer && hostName is not null && !string.IsNullOrEmpty(_unityTransportSockets.ServerCommonName))
+            {
+                serverEndpoint = NetworkEndpoint.LoopbackIpv4.WithPort(port);
+                hostName = null;
+            }
+
+            return Dial(isWebSocket, serverEndpoint, hostName, port);
+        }
+
+        /// <summary>
+        /// Creates the driver and starts connecting.
+        /// </summary>
+        /// <param name="isWebSocket">True to dial over WebSocket, false over UDP.</param>
+        /// <param name="serverEndpoint">The endpoint to dial, used when <paramref name="hostName"/> is <see langword="null"/>.</param>
+        /// <param name="hostName">The host name the driver looks up, or <see langword="null"/> to dial the endpoint.</param>
+        /// <param name="port">The port to dial on the host name.</param>
+        /// <returns>The result of the start. The link is still connecting when this returns, and a host name that cannot be found ends it with a logged close.</returns>
+        private ConnectionStateChangeResult Dial(bool isWebSocket, NetworkEndpoint serverEndpoint, string hostName, ushort port)
+        {
+            if (UnityTransportSockets.IsWebGlPlayer && !isWebSocket)
+            {
+                Logger<UnityTransportClientSocket>.LogError($"A WebGL player cannot dial over UDP. Set [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.Addressing)}] to [{nameof(UnityTransportAddressing.WebSocket)}], [{nameof(UnityTransportAddressing.UdpAndWebSocket)}] or a WebSocket Relay.");
 
                 return ConnectionStateChangeResult.UnspecifiedError;
             }
@@ -260,17 +312,31 @@ namespace Nucleus.Integrations.UnityTransport
             if (!UnityTransportSockets.ChangeLocalState(TransportManager, Invoker.Client, LocalConnectionState.Connecting, Connection))
                 return ConnectionStateChangeResult.UnspecifiedError;
 
-            _unityTransportSockets.CreateDriver(out _driver, out _reliablePipeline, out _unreliablePipeline);
-            _networkConnection = _driver.Connect(serverEndpoint);
+            // Malformed security settings, such as a certificate that is not PEM, make the driver's creation throw.
+            try
+            {
+                _unityTransportSockets.Configuration.MaximumTransmissionUnit = (ushort)_unityTransportSockets.CreateDriver(isServer: false, isWebSocket, out _driver, out _reliablePipeline, out _unreliablePipeline);
+            }
+            catch (Exception exception)
+            {
+                Logger<UnityTransportClientSocket>.LogError($"The client driver could not be created, so check [{nameof(UnityTransportSockets.CaCertificatePem)}], [{nameof(UnityTransportSockets.ServerCommonName)}] and [{nameof(UnityTransportSockets.RelayServerData)}]: [{exception.Message}]");
+                Stop();
+
+                return ConnectionStateChangeResult.UnspecifiedError;
+            }
+
+            _networkConnection = hostName is null ? _driver.Connect(serverEndpoint) : _driver.Connect(new FixedString512Bytes(hostName), port);
+
+            string target = hostName is null ? serverEndpoint.ToString() : $"{hostName}:{port}";
 
             if (_networkConnection.IsCreated)
             {
-                Logger<UnityTransportClientSocket>.LogInformation($"Connecting to [{serverEndpoint}].");
+                Logger<UnityTransportClientSocket>.LogInformation($"Connecting to [{target}] over [{_unityTransportSockets.Addressing}].");
 
                 return ConnectionStateChangeResult.Success;
             }
 
-            Logger<UnityTransportClientSocket>.LogError($"Unity Transport refused to connect to [{serverEndpoint}].");
+            Logger<UnityTransportClientSocket>.LogError($"Unity Transport refused to connect to [{target}].");
             Stop();
 
             return ConnectionStateChangeResult.UnspecifiedError;
@@ -287,13 +353,6 @@ namespace Nucleus.Integrations.UnityTransport
         /// </remarks>
         private ConnectionStateChangeResult StartLoopback(UnityTransportServerSocket serverSocket)
         {
-            if (!serverSocket.IsListening)
-            {
-                Logger<UnityTransportClientSocket>.LogError($"No server to join. Set [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.ServerAddress)}] to the server, or start this peer's server first.");
-
-                return ConnectionStateChangeResult.UnspecifiedError;
-            }
-
             if (!TryDriveLocalStateTo(Invoker.Client, LocalConnectionState.Connected))
             {
                 UnityTransportSockets.ChangeLocalState(TransportManager, Invoker.Client, LocalConnectionState.Disconnected, Connection);

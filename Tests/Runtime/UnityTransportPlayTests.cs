@@ -14,6 +14,9 @@ using Nucleus.Managers.Messages;
 using Nucleus.Managers.Server;
 using Nucleus.Serializers;
 using Nucleus.Transports;
+using Unity.Networking.Transport.Error;
+using Unity.Networking.Transport.Relay;
+using Unity.Networking.Transport.TLS;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
@@ -21,8 +24,8 @@ using Object = UnityEngine.Object;
 namespace Nucleus.Integrations.UnityTransport.Tests
 {
     /// <summary>
-    /// Play mode coverage of <see cref="UnityTransportSockets"/> over UDP on the loopback: a server and a remote client in this process,
-    /// each on its own driver.
+    /// Play mode coverage of <see cref="UnityTransportSockets"/> over UDP, WebSocket, secure links and Relay on the loopback: a server and
+    /// remote clients in this process, each on its own driver.
     /// </summary>
     public class UnityTransportPlayTests
     {
@@ -61,6 +64,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         private readonly List<string> _clientReceivedTexts = new();
         /// <summary>
+        /// The messages the application logged while a case listened, in order.
+        /// </summary>
+        private readonly List<string> _loggedTexts = new();
+        /// <summary>
         /// The addresses the connecting-client filter was asked about, in order.
         /// </summary>
         private readonly List<string> _filteredAddresses = new();
@@ -94,6 +101,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _serverReceivedTexts.Clear();
             _clientReceivedTexts.Clear();
             _filteredAddresses.Clear();
+            _loggedTexts.Clear();
             _receivedKickReason = null;
             _remoteAuthenticatedCount = 0;
             _watchedServerSockets = null;
@@ -102,17 +110,22 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// A client connects to a server over UDP, a message crosses each way on both channels, and the client's disconnect reaches the
-        /// server. The driver's header and payload sizes per pipeline, and the largest packets the engine sent, are logged.
+        /// A client connects to a server over UDP or WebSocket, plain or secure, a message crosses each way on both channels, and the
+        /// client's disconnect reaches the server. The driver's header and payload sizes per pipeline, and the largest packets the engine
+        /// sent, are logged, and the engine's transmission unit is what one reliable packet carries.
         /// </summary>
+        /// <param name="addressing">The protocol both peers use.</param>
+        /// <param name="isSecure">True to secure the link with DTLS or TLS, trusting the test certificate.</param>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator RemoteClient_ExchangesMessagesAndDisconnects()
+        public IEnumerator RemoteClient_ExchangesMessagesAndDisconnects([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing, [Values(false, true)] bool isSecure)
         {
-            ushort port = ProbeFreeUdpPort();
-            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
-            UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
+            string label = isSecure ? $"{addressing} secure" : $"{addressing}";
+            string secureCommonName = isSecure ? UnityTransportPlayTestCertificate.CommonName : null;
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, secureCommonName, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, secureCommonName, out UnityTransportManager clientTransportManager);
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
             Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server never started.");
@@ -149,7 +162,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
             UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
-            LogMeasurements(serverSockets, clientSockets);
+            LogMeasurements(label, serverSockets, clientSockets);
 
             Assert.IsTrue(clientSockets.ClientSocket.TryMeasurePipeline(Channel.Reliable, out int _, out int reliablePayloadBytes), "The client has no driver to measure.");
             Assert.AreEqual(reliablePayloadBytes, (int)clientSockets.Configuration.MaximumTransmissionUnit, "The engine's transmission unit is not what one reliable packet carries.");
@@ -162,14 +175,15 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// A host's own client joins its server in process and is reported as the server's own client.
+        /// A host's own client joins its server in process, whichever protocols the server listens on, and is reported as the server's own client.
         /// </summary>
+        /// <param name="addressing">How the host's server listens.</param>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator Host_OwnClient_JoinsInProcess()
+        public IEnumerator Host_OwnClient_JoinsInProcess([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket, UnityTransportAddressing.UdpAndWebSocket)] UnityTransportAddressing addressing)
         {
-            UnityCoreManager hostCoreManager = NewPeer("UdpHost", ProbeFreeUdpPort(), serverAddress: null, out UnityTransportManager hostTransportManager);
+            UnityCoreManager hostCoreManager = NewPeer("Host", ProbeFreePort(), serverAddress: null, addressing, secureCommonName: null, out UnityTransportManager hostTransportManager);
 
             yield return WaitForTask(hostTransportManager.StartHostAsync());
             yield return WaitUntil(() => IsClientAuthenticated(hostCoreManager));
@@ -189,7 +203,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator Host_KicksOwnClientWithAReason_ClientReceivesTheReasonAndRejoins()
         {
-            UnityCoreManager hostCoreManager = NewPeer("UdpHost", ProbeFreeUdpPort(), serverAddress: null, out UnityTransportManager hostTransportManager);
+            UnityCoreManager hostCoreManager = NewPeer("UdpHost", ProbeFreePort(), serverAddress: null, out UnityTransportManager hostTransportManager);
 
             yield return WaitForTask(hostTransportManager.StartHostAsync());
             yield return WaitUntil(() => IsClientAuthenticated(hostCoreManager));
@@ -263,7 +277,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator RemoteClient_DeniedByAuthenticator_ReceivesTheReasonBeforeTheDrop()
         {
-            ushort port = ProbeFreeUdpPort();
+            ushort port = ProbeFreePort();
             UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
 
@@ -302,7 +316,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator RemoteClient_RefusedBeforeAdmission_NeverReachesTheEngine([Values(false, true)] bool isServerFull)
         {
-            ushort port = ProbeFreeUdpPort();
+            ushort port = ProbeFreePort();
             UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
 
@@ -386,7 +400,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator Client_NoAddressAndNoServer_RefusesToStart()
         {
-            UnityCoreManager clientCoreManager = NewPeer("UdpClient", ProbeFreeUdpPort(), serverAddress: null, out UnityTransportManager clientTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("UdpClient", ProbeFreePort(), serverAddress: null, out UnityTransportManager clientTransportManager);
 
             LogAssert.Expect(LogType.Error, new Regex("No server to join"));
 
@@ -400,13 +414,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <summary>
         /// A client dialling a port nobody listens on gives up within its connecting timeout.
         /// </summary>
+        /// <param name="addressing">The protocol the client dials.</param>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator RemoteClient_NoServer_GivesUpWithinTheConnectingTimeout()
+        public IEnumerator RemoteClient_NoServer_GivesUpWithinTheConnectingTimeout([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing)
         {
-            ushort port = ProbeFreeUdpPort();
-            UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
+            ushort port = ProbeFreePort();
+            UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, secureCommonName: null, out UnityTransportManager clientTransportManager);
 
             yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
 
@@ -425,20 +440,369 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             float elapsedSeconds = Time.realtimeSinceStartup - startSeconds;
 
             Assert.AreEqual(LocalConnectionState.Disconnected, clientConnection.LocalState, "The client never gave up.");
-            Assert.That(elapsedSeconds, Is.InRange(1.5f, 5f), "The client gave up outside its connecting timeout.");
+            // A refused TCP connection ends a WebSocket attempt at once, ahead of the timeout.
+            Assert.That(elapsedSeconds, Is.InRange(addressing is UnityTransportAddressing.Udp ? 1.5f : 0f, 5f), "The client gave up outside its connecting timeout.");
         }
+
+        /// <summary>
+        /// A server listening on UDP and WebSocket at one port number admits a client of each, both exchange messages with it, the
+        /// engine's transmission unit is the smaller of the two protocols', a kick drops only the kicked client, and stopping the server
+        /// drops the other.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator UdpAndWebSocket_OneClientOfEach_BothExchangeAndLeave()
+        {
+            ushort port = ProbeFreePort();
+            string serverAddress = $"127.0.0.1:{port}";
+            UnityCoreManager serverCoreManager = NewPeer("DualServer", port, serverAddress: null, UnityTransportAddressing.UdpAndWebSocket, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager udpClientCoreManager = NewPeer("UdpClient", port, serverAddress, UnityTransportAddressing.Udp, secureCommonName: null, out UnityTransportManager udpClientTransportManager);
+            UnityCoreManager webSocketClientCoreManager = NewPeer("WebSocketClient", port, serverAddress, UnityTransportAddressing.WebSocket, secureCommonName: null, out UnityTransportManager webSocketClientTransportManager);
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server never started.");
+
+            yield return WaitForTask(udpClientTransportManager.StartClientAsync());
+            yield return WaitForTask(webSocketClientTransportManager.StartClientAsync());
+            yield return WaitUntil(() => IsClientAuthenticated(udpClientCoreManager) && IsClientAuthenticated(webSocketClientCoreManager) && CountConnections(serverCoreManager) == 2);
+
+            Assert.IsTrue(IsClientAuthenticated(udpClientCoreManager), "The UDP client never authenticated.");
+            Assert.IsTrue(IsClientAuthenticated(webSocketClientCoreManager), "The WebSocket client never authenticated.");
+            Assert.AreEqual(2, CountConnections(serverCoreManager), "The server does not hold both clients.");
+
+            List<Connection> remoteClientConnections = new(serverCoreManager.CoreManager.TransportManager.ActiveConnections);
+            Assert.IsTrue(udpClientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection udpServerConnection), "The UDP client holds no server connection.");
+            Assert.IsTrue(webSocketClientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection webSocketServerConnection), "The WebSocket client holds no server connection.");
+
+            MessageManager serverMessageManager = serverCoreManager.CoreManager.MessageManager;
+            MessageManager udpClientMessageManager = udpClientCoreManager.CoreManager.MessageManager;
+            MessageManager webSocketClientMessageManager = webSocketClientCoreManager.CoreManager.MessageManager;
+            serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+            udpClientMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+            webSocketClientMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+
+            try
+            {
+                udpServerConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestText { Text = ClientText });
+                webSocketServerConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestText { Text = ClientText });
+
+                foreach (Connection remoteClientConnection in remoteClientConnections)
+                    remoteClientConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestText { Text = ServerText });
+
+                yield return WaitUntil(() => _serverReceivedTexts.Count >= 2 && _clientReceivedTexts.Count >= 2);
+            }
+            finally
+            {
+                serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+                udpClientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+                webSocketClientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnClientTextReceived);
+            }
+
+            Assert.AreEqual(2, _serverReceivedTexts.Count, "The server did not hear from both clients.");
+            Assert.AreEqual(2, _clientReceivedTexts.Count, "The server did not reach both clients.");
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+            UnityTransportSockets udpClientSockets = (UnityTransportSockets)udpClientTransportManager.Transports[0];
+            UnityTransportSockets webSocketClientSockets = (UnityTransportSockets)webSocketClientTransportManager.Transports[0];
+            ushort udpTransmissionUnit = udpClientSockets.Configuration.MaximumTransmissionUnit;
+            ushort webSocketTransmissionUnit = webSocketClientSockets.Configuration.MaximumTransmissionUnit;
+
+            Debug.Log($"MTU [UdpAndWebSocket] server transmission unit [{serverSockets.Configuration.MaximumTransmissionUnit}] bytes, UDP client [{udpTransmissionUnit}], WebSocket client [{webSocketTransmissionUnit}].");
+            Assert.AreEqual(Math.Min(udpTransmissionUnit, webSocketTransmissionUnit), (int)serverSockets.Configuration.MaximumTransmissionUnit, "The server's transmission unit is not the smaller of its protocols'.");
+
+            remoteClientConnections[0].Kick(new UnityTransportPlayTestKickNotice { Reason = KickReason });
+
+            yield return WaitUntil(() => CountConnections(serverCoreManager) == 1 && IsClientConnected(udpClientCoreManager) != IsClientConnected(webSocketClientCoreManager));
+
+            Assert.AreEqual(1, CountConnections(serverCoreManager), "The kick did not drop exactly one client.");
+            Assert.AreNotEqual(IsClientConnected(udpClientCoreManager), IsClientConnected(webSocketClientCoreManager), "The kick did not leave exactly one client connected.");
+
+            yield return WaitForTask(serverSockets.DisconnectLocalConnectionAsync(Invoker.Server));
+            yield return WaitUntil(() => !IsClientConnected(udpClientCoreManager) && !IsClientConnected(webSocketClientCoreManager));
+
+            Assert.IsFalse(IsClientConnected(udpClientCoreManager), "The UDP client survived the server stopping.");
+            Assert.IsFalse(IsClientConnected(webSocketClientCoreManager), "The WebSocket client survived the server stopping.");
+        }
+
+        /// <summary>
+        /// A secure client that expects another common name than the server's certificate carries is refused. Over WebSocket its link closes
+        /// with an authentication failure; over UDP the DTLS handshake never completes, so its connecting attempts run out.
+        /// </summary>
+        /// <param name="addressing">The protocol both peers use.</param>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Secure_WrongCommonName_ClientIsRefused([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing)
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, UnityTransportPlayTestCertificate.CommonName, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, UnityTransportPlayTestCertificate.WrongCommonName, out UnityTransportManager clientTransportManager);
+
+            yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
+
+            ((UnityTransportSockets)clientTransportManager.Transports[0]).Configuration.ConnectingTimeoutSeconds = 3;
+
+            // The driver logs its own errors on a failed handshake, which are not what the case asserts.
+            LogAssert.ignoreFailingMessages = true;
+            Application.logMessageReceived += OnLogMessageReceived;
+
+            try
+            {
+                yield return WaitForTask(serverTransportManager.StartServerAsync());
+                yield return WaitForTask(clientTransportManager.StartClientAsync());
+                yield return WaitUntil(() => IsClientAuthenticated(clientCoreManager) || (clientCoreManager.CoreManager.TransportManager.TryGetLocalClientConnection(out Connection localClientConnection) && localClientConnection.LocalState is LocalConnectionState.Disconnected));
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnLogMessageReceived;
+                LogAssert.ignoreFailingMessages = false;
+            }
+
+            Assert.IsFalse(IsClientAuthenticated(clientCoreManager), "The client was authenticated by a server whose name it does not trust.");
+            Assert.IsFalse(IsClientConnected(clientCoreManager), "The client connected to a server whose name it does not trust.");
+
+            // A TLS client is told its handshake failed. A DTLS client only never hears an answer, so its attempts run out.
+            string expectedReason = addressing is UnityTransportAddressing.Udp ? nameof(DisconnectReason.MaxConnectionAttempts) : nameof(DisconnectReason.AuthenticationFailure);
+
+            Assert.IsTrue(_loggedTexts.Exists(text => text.Contains(expectedReason)), $"The client's close was not logged as [{expectedReason}].");
+            Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server admitted the refused client.");
+        }
+
+        /// <summary>
+        /// A server whose certificate the driver cannot take, and a client whose certificate authority it cannot take, fail to start
+        /// cleanly with a logged error and no leftover driver, and a valid start on the same transports then succeeds.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Secure_UnusableCertificate_FailsCleanlyAndAValidStartSucceeds()
+        {
+            ushort port = ProbeFreePort();
+            string commonName = UnityTransportPlayTestCertificate.CommonName;
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, UnityTransportAddressing.Udp, commonName, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", UnityTransportAddressing.Udp, commonName, out UnityTransportManager clientTransportManager);
+
+            yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
+            yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+            UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
+
+            // Longer than the driver's fixed PEM buffer, so creating the driver throws.
+            string unusablePem = new('A', FixedPEMString.MaxLength + 1);
+
+            serverSockets.ServerCertificatePem = unusablePem;
+            LogAssert.Expect(LogType.Error, new Regex("The server driver could not be created"));
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+
+            Assert.IsFalse(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "A server with an unusable certificate was started.");
+            Assert.IsFalse(serverSockets.ServerSocket.IsListening, "A failed start left the server listening.");
+
+            serverSockets.ServerCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "A valid start after a failed one did not start the server.");
+
+            clientSockets.CaCertificatePem = unusablePem;
+            LogAssert.Expect(LogType.Error, new Regex("The client driver could not be created"));
+
+            yield return WaitForTask(clientTransportManager.StartClientAsync());
+
+            Assert.IsFalse(IsClientConnected(clientCoreManager), "A client with an unusable certificate authority connected.");
+            Assert.IsFalse(clientCoreManager.CoreManager.TransportManager.IsClientStarted, "A client with an unusable certificate authority was started.");
+
+            clientSockets.CaCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
+
+            yield return WaitForTask(clientTransportManager.StartClientAsync());
+            yield return WaitUntil(() => IsClientAuthenticated(clientCoreManager));
+
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "A valid start after a failed one did not connect the client.");
+        }
+
+        /// <summary>
+        /// Relay mode without Relay data refuses to start, on a server and on a client, and the error names the field.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Relay_WithoutData_RefusesToStart()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("RelayClient", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager clientTransportManager);
+
+            LogAssert.Expect(LogType.Error, new Regex("The server cannot start under Relay.*RelayServerData"));
+            LogAssert.Expect(LogType.Error, new Regex("The client cannot start under Relay.*RelayServerData"));
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+            yield return WaitForTask(clientTransportManager.StartClientAsync());
+            yield return WaitSeconds(1f);
+
+            Assert.IsFalse(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "A Relay server without data was started.");
+            Assert.IsFalse(clientCoreManager.CoreManager.TransportManager.IsClientStarted, "A Relay client without data was started.");
+        }
+
+        /// <summary>
+        /// A Relay server reports started at once, and stops with a logged reason when the Relay server never confirms the allocation.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Relay_FakeServer_StartsAndStopsWhenTheAllocationIsInvalid()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            serverCoreManager.GetComponent<UnityTransportPlayTestTransport>().RelayServerData = NewFakeRelayServerData(isWebSocket: false, port);
+
+            LogAssert.Expect(LogType.Error, new Regex("Failed to establish connection with the Relay server"));
+            LogAssert.Expect(LogType.Error, new Regex("The Relay allocation is invalid"));
+
+            yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+            serverSockets.Configuration.ConnectingTimeoutSeconds = 2;
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The Relay server did not report started at once.");
+            Debug.Log($"MTU [Relay UDP] server transmission unit [{serverSockets.Configuration.MaximumTransmissionUnit}] bytes.");
+
+            float startSeconds = Time.realtimeSinceStartup;
+
+            yield return WaitUntil(() => !serverCoreManager.CoreManager.TransportManager.IsServerStarted);
+
+            float elapsedSeconds = Time.realtimeSinceStartup - startSeconds;
+
+            Assert.IsFalse(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server kept running on an invalid allocation.");
+            Assert.That(elapsedSeconds, Is.InRange(1f, 8f), "The server stopped outside the connecting timeout.");
+        }
+
+        /// <summary>
+        /// Relay data that says WebSocket creates a WebSocket driver, without the driver's mismatch exception.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Relay_WebSocketData_CreatesAWebSocketDriver()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            serverCoreManager.GetComponent<UnityTransportPlayTestTransport>().RelayServerData = NewFakeRelayServerData(isWebSocket: true, port);
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The WebSocket Relay server did not start.");
+            Assert.IsTrue(serverSockets.IsRelayWebSocket, "The Relay data was not read as WebSocket.");
+            Debug.Log($"MTU [Relay WebSocket] server transmission unit [{serverSockets.Configuration.MaximumTransmissionUnit}] bytes.");
+
+            yield return WaitForTask(serverSockets.DisconnectLocalConnectionAsync(Invoker.Server));
+
+            Assert.IsFalse(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The WebSocket Relay server did not stop.");
+        }
+
+        /// <summary>
+        /// A client dialling a Relay server that never answers gives up within its connecting timeout.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Relay_Client_FakeData_GivesUpWithinTheConnectingTimeout()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager clientCoreManager = NewPeer("RelayClient", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager clientTransportManager);
+            clientCoreManager.GetComponent<UnityTransportPlayTestTransport>().RelayServerData = NewFakeRelayServerData(isWebSocket: false, port);
+
+            LogAssert.Expect(LogType.Error, new Regex("Failed to establish connection with the Relay server"));
+
+            yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
+
+            UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
+            clientSockets.Configuration.ConnectingTimeoutSeconds = 2;
+
+            yield return WaitForTask(clientTransportManager.StartClientAsync());
+
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetLocalClientConnection(out Connection clientConnection), "The client has no connection.");
+            Assert.AreEqual(LocalConnectionState.Connecting, clientConnection.LocalState, "The client was not connecting.");
+
+            float startSeconds = Time.realtimeSinceStartup;
+
+            yield return WaitUntil(() => clientConnection.LocalState is LocalConnectionState.Disconnected);
+
+            float elapsedSeconds = Time.realtimeSinceStartup - startSeconds;
+
+            Assert.AreEqual(LocalConnectionState.Disconnected, clientConnection.LocalState, "The client never gave up.");
+            Assert.That(elapsedSeconds, Is.InRange(1.5f, 8f), "The client gave up outside its connecting timeout.");
+        }
+
+        /// <summary>
+        /// Builds Relay data that points at a loopback port nobody serves, with made-up bytes of the right lengths.
+        /// </summary>
+        /// <param name="isWebSocket">True for data that says the connection runs over WebSocket.</param>
+        /// <param name="port">The loopback port the fake Relay server is said to listen on.</param>
+        /// <returns>The data.</returns>
+        private static RelayServerData NewFakeRelayServerData(bool isWebSocket, ushort port)
+        {
+            System.Random random = new(7);
+
+            return new RelayServerData("127.0.0.1", port, NewNonZeroBytes(random, RelayAllocationId.k_Length), NewNonZeroBytes(random, RelayConnectionData.k_Length), NewNonZeroBytes(random, RelayConnectionData.k_Length), NewNonZeroBytes(random, RelayHMACKey.k_Length), isSecure: false, isWebSocket);
+        }
+
+        /// <summary>
+        /// Fills an array with random bytes that are never zero.
+        /// </summary>
+        /// <param name="random">The source of the bytes.</param>
+        /// <param name="length">How many bytes to make.</param>
+        /// <returns>The bytes.</returns>
+        private static byte[] NewNonZeroBytes(System.Random random, int length)
+        {
+            byte[] bytes = new byte[length];
+
+            for (int i = 0; i < length; i++)
+                bytes[i] = (byte)random.Next(1, 256);
+
+            return bytes;
+        }
+
+        /// <summary>
+        /// Counts the connections a server holds.
+        /// </summary>
+        /// <param name="serverCoreManager">The server peer.</param>
+        /// <returns>How many connections are active.</returns>
+        private static int CountConnections(UnityCoreManager serverCoreManager)
+        {
+            int connectionCount = 0;
+
+            foreach (Connection _ in serverCoreManager.CoreManager.TransportManager.ActiveConnections)
+                connectionCount++;
+
+            return connectionCount;
+        }
+
+        /// <summary>
+        /// Records a message the application logged.
+        /// </summary>
+        /// <param name="condition">The message.</param>
+        /// <param name="stackTrace">The stack trace.</param>
+        /// <param name="logType">The kind of message.</param>
+        private void OnLogMessageReceived(string condition, string stackTrace, LogType logType) => _loggedTexts.Add(condition);
 
         /// <summary>
         /// Logs the driver's sizes per pipeline and the largest packets the engine handed either peer.
         /// </summary>
+        /// <param name="label">The mode the sizes were measured in.</param>
         /// <param name="serverSockets">The server's transport.</param>
         /// <param name="clientSockets">The client's transport.</param>
-        private static void LogMeasurements(UnityTransportSockets serverSockets, UnityTransportSockets clientSockets)
+        private static void LogMeasurements(string label, UnityTransportSockets serverSockets, UnityTransportSockets clientSockets)
         {
             clientSockets.ClientSocket.TryMeasurePipeline(Channel.Reliable, out int reliableHeaderBytes, out int reliablePayloadBytes);
             clientSockets.ClientSocket.TryMeasurePipeline(Channel.Unreliable, out int unreliableHeaderBytes, out int unreliablePayloadBytes);
 
-            Debug.Log($"UDP reliable pipeline: header [{reliableHeaderBytes}] bytes, payload [{reliablePayloadBytes}] bytes. Unreliable pipeline: header [{unreliableHeaderBytes}] bytes, payload [{unreliablePayloadBytes}] bytes. Engine transmission unit [{clientSockets.Configuration.MaximumTransmissionUnit}] bytes.");
+            Debug.Log($"MTU [{label}] reliable pipeline: header [{reliableHeaderBytes}] bytes, payload [{reliablePayloadBytes}] bytes. Unreliable pipeline: header [{unreliableHeaderBytes}] bytes, payload [{unreliablePayloadBytes}] bytes. Engine transmission unit [{clientSockets.Configuration.MaximumTransmissionUnit}] bytes.");
             Debug.Log($"Largest packets: server reliable [{serverSockets.LargestReliablePacketBytes}], unreliable [{serverSockets.LargestUnreliablePacketBytes}]; client reliable [{clientSockets.LargestReliablePacketBytes}], unreliable [{clientSockets.LargestUnreliablePacketBytes}] bytes.");
         }
 
@@ -501,7 +865,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <returns>The coroutine driving the start.</returns>
         private IEnumerator StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager clientTransportManager)
         {
-            ushort port = ProbeFreeUdpPort();
+            ushort port = ProbeFreePort();
 
             serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
             clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out clientTransportManager);
@@ -534,7 +898,21 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <param name="serverAddress">The address the peer's client dials.</param>
         /// <param name="unityTransportManager">The peer's transport manager.</param>
         /// <returns>The peer's core manager.</returns>
-        private UnityCoreManager NewPeer(string objectName, ushort port, string serverAddress, out UnityTransportManager unityTransportManager)
+        private UnityCoreManager NewPeer(string objectName, ushort port, string serverAddress, out UnityTransportManager unityTransportManager) =>
+            NewPeer(objectName, port, serverAddress, UnityTransportAddressing.Udp, secureCommonName: null, out unityTransportManager);
+
+        /// <summary>
+        /// Creates an active peer carrying a core manager, a transport manager and the test transport, owned by the case.
+        /// </summary>
+        /// <param name="objectName">The name of the object.</param>
+        /// <param name="port">The port the server listens on.</param>
+        /// <param name="serverAddress">The address the peer's client dials.</param>
+        /// <param name="addressing">How the peer's server listens and its client dials.</param>
+        /// <param name="secureCommonName">The common name the peer's client expects, which also gives its server the test certificate, or <see langword="null"/> for a plain peer.</param>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <returns>The peer's core manager.</returns>
+        /// <remarks>The transport's settings are read when its manager first adds it, so a case may still change them on the transport component.</remarks>
+        private UnityCoreManager NewPeer(string objectName, ushort port, string serverAddress, UnityTransportAddressing addressing, string secureCommonName, out UnityTransportManager unityTransportManager)
         {
             GameObject peerObject = new(objectName);
             peerObject.SetActive(false);
@@ -546,6 +924,15 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             UnityTransportPlayTestTransport playTestTransport = peerObject.AddComponent<UnityTransportPlayTestTransport>();
             playTestTransport.Port = port;
             playTestTransport.ServerAddress = serverAddress;
+            playTestTransport.Addressing = addressing;
+
+            if (secureCommonName is not null)
+            {
+                playTestTransport.ServerCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
+                playTestTransport.ServerPrivateKeyPem = UnityTransportPlayTestCertificate.PrivateKeyPem;
+                playTestTransport.ServerCommonName = secureCommonName;
+                playTestTransport.CaCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
+            }
 
             peerObject.SetActive(true);
 
@@ -637,13 +1024,33 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Finds a UDP port free on the loopback.
+        /// Finds a port free on the loopback for both UDP and TCP, since a server may listen on both at one port number.
         /// </summary>
         /// <returns>The port.</returns>
-        private static ushort ProbeFreeUdpPort()
+        private static ushort ProbeFreePort()
         {
-            using (UdpClient probe = new(new IPEndPoint(IPAddress.Loopback, 0)))
-                return (ushort)((IPEndPoint)probe.Client.LocalEndPoint).Port;
+            while (true)
+            {
+                using (UdpClient udpProbe = new(new IPEndPoint(IPAddress.Loopback, 0)))
+                {
+                    int port = ((IPEndPoint)udpProbe.Client.LocalEndPoint).Port;
+                    TcpListener tcpProbe = new(IPAddress.Loopback, port);
+
+                    try
+                    {
+                        tcpProbe.Start();
+
+                        return (ushort)port;
+                    }
+                    catch (SocketException)
+                    {
+                    }
+                    finally
+                    {
+                        tcpProbe.Stop();
+                    }
+                }
+            }
         }
 
         /// <summary>

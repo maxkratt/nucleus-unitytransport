@@ -12,6 +12,8 @@ using Nucleus.Transports;
 using Unity.Collections;
 using Unity.Networking.Transport;
 using Unity.Networking.Transport.Error;
+using Unity.Networking.Transport.Relay;
+using Unity.Networking.Transport.TLS;
 
 namespace Nucleus.Integrations.UnityTransport
 {
@@ -37,10 +39,51 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         /// <remarks>
         /// <see langword="null"/> or empty joins this peer's own running server in process, and refuses to start when it runs none.
-        /// Without a port, <see cref="Configuration.Port"/> is used, and <c>localhost</c> is the IPv4 loopback; host names are not looked
-        /// up. A peer running its own server always joins that server and ignores this. Read at the next client start.
+        /// Without a port, <see cref="Configuration.Port"/> is used, and <c>localhost</c> is the IPv4 loopback; any other text that is not
+        /// an IP address is a host name the driver looks up, and a failed lookup is logged. A peer running its own server always joins
+        /// that server and ignores this. Ignored under <see cref="UnityTransportAddressing.Relay"/>, which dials the Relay server in
+        /// <see cref="RelayServerData"/>. A secure WebSocket client on WebGL connects to <see cref="ServerCommonName"/> and uses only the
+        /// port of this. Read at the next client start.
         /// </remarks>
         public string ServerAddress;
+        /// <summary>
+        /// Which protocols a server listens on and a client dials.
+        /// </summary>
+        /// <remarks>
+        /// The default is <see cref="UnityTransportAddressing.Udp"/>. Both peers of a game use the same mode, or at least protocols that
+        /// meet. Read at the next start.
+        /// </remarks>
+        public UnityTransportAddressing Addressing;
+        /// <summary>
+        /// The Relay allocation under <see cref="UnityTransportAddressing.Relay"/>: the host's data on a host, the join data on a client.
+        /// </summary>
+        /// <remarks>
+        /// The game creates the allocation and signs in itself; this transport never touches Unity Services. Relay without it refuses to
+        /// start. Its secure and WebSocket flags choose the protocol, and when it is secure the certificate fields below are ignored.
+        /// Read at the next start.
+        /// </remarks>
+        public RelayServerData? RelayServerData;
+        /// <summary>
+        /// The server's certificate chain in PEM format, which with <see cref="ServerPrivateKeyPem"/> makes the server secure.
+        /// </summary>
+        /// <remarks>Secure means DTLS on UDP and TLS on WebSocket. Clients are not authenticated. Read at the next server start.</remarks>
+        public string ServerCertificatePem;
+        /// <summary>
+        /// The server's private key in PEM format, which with <see cref="ServerCertificatePem"/> makes the server secure.
+        /// </summary>
+        public string ServerPrivateKeyPem;
+        /// <summary>
+        /// The common name the server's certificate must carry, which makes the client secure when set.
+        /// </summary>
+        /// <remarks>
+        /// On WebGL it is the host of the <c>wss</c> address, and the browser checks the certificate. Read at the next client start.
+        /// </remarks>
+        public string ServerCommonName;
+        /// <summary>
+        /// An optional certificate authority in PEM format that a secure client trusts, or empty to use the platform's trust store.
+        /// </summary>
+        /// <remarks>Ignored on WebGL, where the browser decides. Read at the next client start.</remarks>
+        public string CaCertificatePem;
         /// <summary>
         /// An optional gate every client asking to connect passes before the engine sees it, such as a ban list, or <see langword="null"/>
         /// to accept anyone while the server has room.
@@ -70,7 +113,19 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         public const string AddressArgument = "address";
         /// <summary>
-        /// The name read as the IPv4 loopback address wherever an address is accepted; no other host name is looked up.
+        /// True when <see cref="RelayServerData"/> says the Relay connection runs over WebSocket.
+        /// </summary>
+        internal bool IsRelayWebSocket => RelayServerData is { IsWebSocket: 1 };
+        /// <summary>
+        /// True on a WebGL player, where UDP does not exist and a server can only listen through Relay over WebSocket.
+        /// </summary>
+#if UNITY_WEBGL && !UNITY_EDITOR
+        internal static readonly bool IsWebGlPlayer = true;
+#else
+        internal static readonly bool IsWebGlPlayer = false;
+#endif
+        /// <summary>
+        /// The name read as the IPv4 loopback address wherever an address is accepted; any other text that is not an IP address is a host name the driver looks up.
         /// </summary>
         internal const string LocalhostText = "localhost";
         /// <summary>
@@ -165,16 +220,21 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
-        /// Creates a driver with this transport's timeouts, and its two pipelines.
+        /// Creates a driver on an explicit network interface, with this transport's timeouts, security, and its two pipelines.
         /// </summary>
+        /// <param name="isServer">True for a driver that listens, false for one that dials.</param>
+        /// <param name="isWebSocket">True for the WebSocket interface, false for UDP. Ignored under Relay, where <see cref="RelayServerData"/> decides.</param>
         /// <param name="driver">The driver, which the caller owns and disposes.</param>
         /// <param name="reliablePipeline">The pipeline the reliable channel rides.</param>
         /// <param name="unreliablePipeline">The pipeline the unreliable channel rides.</param>
+        /// <returns>The largest payload one reliable packet carries on this driver, in bytes, after every header it adds.</returns>
         /// <remarks>
-        /// Both peers create the pipelines in the same order, since a pipeline is known on the wire by its index. The engine's transmission
-        /// unit is set to what fits on the reliable pipeline, whose header is the wider.
+        /// The interface is chosen here because on a WebGL player <see cref="NetworkDriver.Create(NetworkSettings)"/> silently picks an
+        /// in-process one, and UDP does not exist there, so a caller refuses UDP on WebGL before asking. Every driver of one peer creates
+        /// its pipelines in the same order, since a pipeline is known on the wire by its index and a multi driver needs equal counts. The
+        /// reliable header is the wider of the two, so the engine's transmission unit is set from the returned size.
         /// </remarks>
-        internal void CreateDriver(out NetworkDriver driver, out NetworkPipeline reliablePipeline, out NetworkPipeline unreliablePipeline)
+        internal int CreateDriver(bool isServer, bool isWebSocket, out NetworkDriver driver, out NetworkPipeline reliablePipeline, out NetworkPipeline unreliablePipeline)
         {
             NetworkSettings networkSettings = new(Allocator.Temp);
             int connectTimeoutMilliseconds = NetworkParameterConstants.ConnectTimeoutMS;
@@ -187,13 +247,42 @@ namespace Nucleus.Integrations.UnityTransport
 
             networkSettings.WithNetworkConfigParameters(connectTimeoutMS: connectTimeoutMilliseconds, maxConnectAttempts: maximumConnectAttempts, disconnectTimeoutMS: disconnectTimeoutMilliseconds);
 
-            driver = NetworkDriver.Create(networkSettings);
+            if (Addressing is UnityTransportAddressing.Relay)
+            {
+                RelayServerData relayServerData = RelayServerData.Value;
+                isWebSocket = relayServerData.IsWebSocket == 1;
+
+                if (relayServerData.IsSecure == 1 && (!string.IsNullOrEmpty(ServerCertificatePem) || !string.IsNullOrEmpty(ServerCommonName)))
+                    Logger<UnityTransportSockets>.LogWarning($"The Relay data is secure, so [{nameof(ServerCertificatePem)}] and [{nameof(ServerCommonName)}] were ignored.");
+
+                networkSettings.WithRelayParameters(ref relayServerData);
+            }
+            else if (isServer)
+            {
+                if (!string.IsNullOrEmpty(ServerCertificatePem) && !string.IsNullOrEmpty(ServerPrivateKeyPem))
+                    networkSettings.WithSecureServerParameters(ServerCertificatePem, ServerPrivateKeyPem);
+            }
+            else if (!string.IsNullOrEmpty(ServerCommonName))
+            {
+                if (string.IsNullOrEmpty(CaCertificatePem))
+                    networkSettings.WithSecureClientParameters(ServerCommonName);
+                else
+                    networkSettings.WithSecureClientParameters(CaCertificatePem, ServerCommonName);
+            }
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+            if (!isWebSocket)
+                driver = NetworkDriver.Create(new UDPNetworkInterface(), networkSettings);
+            else
+#endif
+                driver = NetworkDriver.Create(new WebSocketNetworkInterface(), networkSettings);
+
             networkSettings.Dispose();
 
             reliablePipeline = driver.CreatePipeline(typeof(ReliableSequencedPipelineStage));
             unreliablePipeline = NetworkPipeline.Null;
 
-            Configuration.MaximumTransmissionUnit = (ushort)(NetworkParameterConstants.MaxMessageSize - driver.MaxHeaderSize(reliablePipeline));
+            return NetworkParameterConstants.MaxMessageSize - driver.MaxHeaderSize(reliablePipeline);
         }
 
         /// <summary>
