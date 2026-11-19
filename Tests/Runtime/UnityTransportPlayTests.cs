@@ -952,17 +952,28 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// A reliable packet under the server's packet limit arrives whole, and one past it gets the client disconnected with a logged warning
         /// while the server keeps running.
         /// </summary>
+        /// <param name="isEngineLimit">True to leave the transport's limit unset and enable the engine's, which the transport then applies to pieces before joining them.</param>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator RemoteClient_SendsPacketPastTheLimit_IsDisconnected()
+        public IEnumerator RemoteClient_SendsPacketPastTheLimit_IsDisconnected([Values(false, true)] bool isEngineLimit)
         {
             yield return StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager _);
             Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
 
             // Read on every receive, so it applies to the running server.
-            UnityTransportSockets serverSockets = (UnityTransportSockets)serverCoreManager.GetComponent<UnityTransportManager>().Transports[0];
-            serverSockets.MaximumClientPacketBytes = PacketLimitBytes;
+            if (isEngineLimit)
+            {
+                ClientLimits clientLimits = serverCoreManager.CoreManager.ServerManager.ClientLimits;
+                clientLimits.Enabled = true;
+                clientLimits.MaximumPacketBytes = PacketLimitBytes;
+                serverCoreManager.CoreManager.ServerManager.ClientLimits = clientLimits;
+            }
+            else
+            {
+                UnityTransportSockets serverSockets = (UnityTransportSockets)serverCoreManager.GetComponent<UnityTransportManager>().Transports[0];
+                serverSockets.MaximumClientPacketBytes = PacketLimitBytes;
+            }
 
             MessageManager serverMessageManager = serverCoreManager.CoreManager.MessageManager;
             serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestBytes>(OnServerBytesReceived);

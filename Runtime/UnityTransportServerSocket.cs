@@ -278,6 +278,7 @@ namespace Nucleus.Integrations.UnityTransport
                 AcceptOrRefuse(acceptedNetworkConnection);
 
             NetworkEvent.Type eventType;
+            uint maximumClientPacketBytes = _unityTransportSockets.GetMaximumClientPacketBytes();
 
             while (IsListening && (eventType = _driver.PopEvent(out NetworkConnection networkConnection, out DataStreamReader reader, out NetworkPipeline pipeline)) is not NetworkEvent.Type.Empty)
             {
@@ -296,13 +297,13 @@ namespace Nucleus.Integrations.UnityTransport
                         {
                             receivedPackets.Add(new(UnityTransportDriverIO.CopyPayload(ref reader), Channel.Unreliable, sender));
                         }
-                        else if (UnityTransportDriverIO.TryReadReliablePacket(ref reader, networkConnection, _splitPackets, _unityTransportSockets.MaximumClientPacketBytes, out ArraySegment<byte> payload, out bool isOverLimit))
+                        else if (UnityTransportDriverIO.TryReadReliablePacket(ref reader, networkConnection, _splitPackets, maximumClientPacketBytes, out ArraySegment<byte> payload, out bool isOverLimit))
                         {
                             receivedPackets.Add(new(payload, Channel.Reliable, sender));
                         }
                         else if (isOverLimit)
                         {
-                            Logger<UnityTransportServerSocket>.LogWarning($"Client [{sender.RemoteAddress}] sent a packet larger than [{_unityTransportSockets.MaximumClientPacketBytes}] bytes, so it was disconnected.");
+                            Logger<UnityTransportServerSocket>.LogWarning($"Client [{sender.RemoteAddress}] sent a packet larger than [{maximumClientPacketBytes}] bytes, so it was disconnected.");
                             CloseLink(networkConnection);
                         }
 

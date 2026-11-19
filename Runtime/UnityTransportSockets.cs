@@ -6,6 +6,7 @@ using CodeBoost.Logging;
 using Nucleus.Connections;
 using Nucleus.Managers.Core;
 using Nucleus.Managers.NetworkLoop;
+using Nucleus.Managers.Server;
 using Nucleus.Managers.Transports;
 using Nucleus.Packets;
 using Nucleus.Transports;
@@ -89,7 +90,11 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// The largest packet the server accepts from a client, in bytes; a client that sends a larger one is disconnected.
         /// </summary>
-        /// <remarks><see cref="UnsetMaximumClientPacketBytes"/> sets no limit, and the engine's own limit then applies. Read on every receive.</remarks>
+        /// <remarks>
+        /// <see cref="UnsetMaximumClientPacketBytes"/> takes the engine's <see cref="ClientLimits.MaximumPacketBytes"/> instead while
+        /// <see cref="ServerManager.ClientLimits"/> is enabled, and sets no limit while it is not. Either way the limit is checked on each
+        /// piece before it is joined, so a packet past it never grows the server's buffer. Read on every receive.
+        /// </remarks>
         public uint MaximumClientPacketBytes = UnsetMaximumClientPacketBytes;
         /// <summary>
         /// An optional gate every client asking to connect passes before the engine sees it, such as a ban list, or <see langword="null"/>
@@ -379,12 +384,22 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
-        /// Gets the channel a pipeline carries.
+        /// Gets the largest packet the server accepts from a client: <see cref="MaximumClientPacketBytes"/>, or the engine's own limit
+        /// when it is unset.
         /// </summary>
-        /// <param name="pipeline">The pipeline a packet arrived on.</param>
-        /// <param name="reliablePipeline">The socket's reliable pipeline.</param>
-        /// <returns>The channel.</returns>
-        internal static Channel GetChannel(NetworkPipeline pipeline, NetworkPipeline reliablePipeline) => pipeline == reliablePipeline ? Channel.Reliable : Channel.Unreliable;
+        /// <returns>The limit in bytes, or <see cref="UnsetMaximumClientPacketBytes"/> for none.</returns>
+        internal uint GetMaximumClientPacketBytes()
+        {
+            if (MaximumClientPacketBytes is not UnsetMaximumClientPacketBytes)
+                return MaximumClientPacketBytes;
+
+            ClientLimits clientLimits = CoreManager.ServerManager.ClientLimits;
+
+            if (!clientLimits.Enabled || clientLimits.MaximumPacketBytes == ClientLimits.UnsetLimit)
+                return UnsetMaximumClientPacketBytes;
+
+            return (uint)clientLimits.MaximumPacketBytes;
+        }
 
         /// <inheritdoc/>
         /// <remarks>Records the packet's size, then routes it to the sending role's socket.</remarks>

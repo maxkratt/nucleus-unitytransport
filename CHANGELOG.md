@@ -1,5 +1,8 @@
 # Changelog
 
+## Nucleus Unity Transport 0.3.1
+- With `MaximumClientPacketBytes` unset, the engine's `ClientLimits.MaximumPacketBytes` now applies while `ServerManager.ClientLimits` is enabled. Before, a client could grow the server's join buffer without limit.
+
 ## Nucleus Unity Transport 0.3.0
 - Reliable messages can be any size. Large ones are split to the link's payload size and reassembled in order; a world state of tens of megabytes arrives whole while normal traffic keeps flowing.
 - When the reliable window (128 packets) is full, packets queue per link instead of failing. A link with more than 64 MiB queued is closed and the reason logged.
