@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using CodeBoost.Performance;
@@ -12,7 +13,9 @@ using Nucleus.Connections;
 using Nucleus.Integrations.Unity.Managers.Core;
 using Nucleus.Integrations.Unity.Managers.Transports;
 using Nucleus.Managers.Messages;
+using Nucleus.Managers.NetworkLoop;
 using Nucleus.Managers.Server;
+using Nucleus.Packets;
 using Nucleus.Serializers;
 using Nucleus.Transports;
 using Unity.Networking.Transport.Error;
@@ -20,6 +23,8 @@ using Unity.Networking.Transport.Relay;
 using Unity.Networking.Transport.TLS;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Object = UnityEngine.Object;
 
 namespace Nucleus.Integrations.UnityTransport.Tests
@@ -109,6 +114,18 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         private const float BulkWaitSeconds = 240f;
         /// <summary>
+        /// How many frames of traffic the allocation case runs before it measures, so every pool and collection the transport uses has grown to what the traffic needs.
+        /// </summary>
+        private const int WarmUpFrameCount = 200;
+        /// <summary>
+        /// How many frames of traffic the allocation case measures.
+        /// </summary>
+        private const int MeasuredFrameCount = 100;
+        /// <summary>
+        /// How many frames apart the allocation case sends a burst of reliable packets that queues behind the window.
+        /// </summary>
+        private const int BurstIntervalFrames = 10;
+        /// <summary>
         /// The sizes of the messages the large message case sends each way, in bytes and in sending order.
         /// </summary>
         private static readonly int[] LargeMessageBytes = { 16, 4096, 1024 * 1024 + 7, 16 };
@@ -165,6 +182,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The server's transport, which tells the host's own client from a remote one.
         /// </summary>
         private UnityTransportSockets _watchedServerSockets;
+        /// <summary>
+        /// The traffic the allocation case drives through the sockets, or <see langword="null"/> outside that case.
+        /// </summary>
+        private UnityTransportPlayTestTraffic _traffic;
 
         /// <summary>
         /// Destroys every object the case created, which shuts their peers down.
@@ -178,6 +199,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 if (createdObject != null)
                     Object.Destroy(createdObject);
             }
+
+            _traffic?.Release();
+            _traffic = null;
 
             _createdObjects.Clear();
             _serverReceivedTexts.Clear();
@@ -1178,6 +1202,101 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
+        /// Once warm, the transport's receive, send and flush allocate no managed memory over a UDP link that carries a small reliable,
+        /// a small unreliable and a split reliable packet each frame both ways, plus bursts that queue behind the window and drain in
+        /// later receives. Every reliable packet still arrives whole.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        /// <remarks>
+        /// Both peers' network loops are paused once the client is admitted, and the case drives the sockets itself with raw bytes, so the
+        /// engine's serializing is never measured. Warm-up bursts are twice as deep as measured ones, and a measured burst starts only from
+        /// empty send queues, so a measured frame never needs more from a pool or queue than warm-up gave it.
+        /// </remarks>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_SteadyTrafficOnceWarm_TransportAllocatesNothing()
+        {
+            yield return StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager clientTransportManager);
+            Assert.IsTrue(TryGetRemoteClientConnection(serverCoreManager, out Connection remoteClientConnection), "The server holds no remote client.");
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverCoreManager.GetComponent<UnityTransportManager>().Transports[0];
+            UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
+            Assert.IsTrue(clientSockets.ClientSocket.TryMeasurePipeline(Channel.Reliable, out int _, out int reliablePayloadBytes), "The client has no driver to measure.");
+            Assert.That(Allocate, Is.AllocatingGCMemory(), "The measurement does not detect allocations in this player.");
+
+            PauseNetworkLoop(serverCoreManager);
+            PauseNetworkLoop(clientCoreManager);
+
+            _traffic = new(serverSockets.ServerSocket, remoteClientConnection, clientSockets.ClientSocket, serverConnection, reliablePayloadBytes);
+
+            // In the engine's order: receive, then send, then flush.
+            for (int frame = 0; frame < WarmUpFrameCount; frame++)
+            {
+                _traffic.Receive();
+                _traffic.ReturnReceivedPackets();
+                _traffic.Send();
+
+                if (frame % BurstIntervalFrames == 0)
+                {
+                    _traffic.SendBurst();
+                    _traffic.SendBurst();
+                }
+
+                _traffic.Flush();
+
+                yield return null;
+            }
+
+            yield return DrainTraffic(() => !_traffic.IsAnySendQueued);
+            Assert.IsFalse(_traffic.IsAnySendQueued, "The warm-up backlog never drained.");
+
+            TestDelegate receive = _traffic.Receive;
+            TestDelegate send = _traffic.Send;
+            TestDelegate sendBurst = _traffic.SendBurst;
+            TestDelegate flush = _traffic.Flush;
+            int serverQueuedReceiveCount = 0;
+            int clientQueuedReceiveCount = 0;
+
+            for (int frame = 0; frame < MeasuredFrameCount; frame++)
+            {
+                if (_traffic.IsServerSendQueued)
+                    serverQueuedReceiveCount++;
+                if (_traffic.IsClientSendQueued)
+                    clientQueuedReceiveCount++;
+
+                AssertAllocatesNothing(receive, "receiving", frame);
+                _traffic.ReturnReceivedPackets();
+                AssertAllocatesNothing(send, "sending", frame);
+
+                if (frame % BurstIntervalFrames == 0 && !_traffic.IsAnySendQueued)
+                    AssertAllocatesNothing(sendBurst, "sending a burst", frame);
+
+                AssertAllocatesNothing(flush, "flushing", frame);
+
+                yield return null;
+            }
+
+            Assert.Greater(serverQueuedReceiveCount, 0, "No measured receive on the server drained a queued reliable packet.");
+            Assert.Greater(clientQueuedReceiveCount, 0, "No measured receive on the client drained a queued reliable packet.");
+
+            yield return DrainTraffic(() => _traffic.IsEveryReliablePacketReceived);
+
+            UnityTransportPlayTestTraffic.ReceivedPacketCounts serverReceived = _traffic.ServerReceived;
+            UnityTransportPlayTestTraffic.ReceivedPacketCounts clientReceived = _traffic.ClientReceived;
+
+            Assert.AreEqual(_traffic.SentSplitPacketCount, serverReceived.SplitPacketCount, "Not every split packet of the client's reached the server whole.");
+            Assert.AreEqual(_traffic.SentSplitPacketCount, clientReceived.SplitPacketCount, "Not every split packet of the server's reached the client whole.");
+            Assert.AreEqual(_traffic.SentSmallPacketCount, serverReceived.SmallReliablePacketCount, "Not every small reliable packet of the client's reached the server.");
+            Assert.AreEqual(_traffic.SentSmallPacketCount, clientReceived.SmallReliablePacketCount, "Not every small reliable packet of the server's reached the client.");
+            Assert.Greater(serverReceived.UnreliablePacketCount, 0, "No unreliable packet of the client's reached the server.");
+            Assert.Greater(clientReceived.UnreliablePacketCount, 0, "No unreliable packet of the server's reached the client.");
+            Assert.AreEqual(0, serverSockets.RefusedUnreliableSendCount, "The server's driver refused an unreliable send.");
+            Assert.AreEqual(0, clientSockets.RefusedUnreliableSendCount, "The client's driver refused an unreliable send.");
+            Assert.IsTrue(IsClientConnected(clientCoreManager), "The link dropped during the traffic.");
+        }
+
+        /// <summary>
         /// Builds a message whose bytes follow the pattern <see cref="IsBytesMessageIntact"/> checks.
         /// </summary>
         /// <param name="sequence">The message's number.</param>
@@ -1226,6 +1345,52 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             while (!isDone() && Time.realtimeSinceStartup < deadlineSeconds)
             {
                 senderConnection.SendMessage(Channel.Unreliable, new UnityTransportPlayTestText { Text = TickText });
+
+                yield return null;
+            }
+        }
+
+        /// <summary>
+        /// Asserts that one section of the allocation case's traffic allocates no managed memory.
+        /// </summary>
+        /// <param name="section">The section, which this runs once.</param>
+        /// <param name="sectionName">What the section does, as the failure names it.</param>
+        /// <param name="frame">The measured frame, as the failure names it.</param>
+        private static void AssertAllocatesNothing(TestDelegate section, string sectionName, int frame) =>
+            Assert.That(section, Is.Not.AllocatingGCMemory(), $"The transport allocated managed memory while {sectionName} in measured frame [{frame}].");
+
+        /// <summary>
+        /// Allocates one object, so the allocation case can check that its measurement detects allocations.
+        /// </summary>
+        private static void Allocate() => GC.KeepAlive(new object());
+
+        /// <summary>
+        /// Pauses a peer's network loop by disabling the component that drives it, so the engine no longer receives, sends or flushes.
+        /// </summary>
+        /// <param name="unityCoreManager">The peer.</param>
+        private static void PauseNetworkLoop(UnityCoreManager unityCoreManager)
+        {
+            INetworkLoopStepProvider networkLoopStepProvider = unityCoreManager.GetComponentInChildren<INetworkLoopStepProvider>();
+            Assert.IsNotNull(networkLoopStepProvider, "The peer has no network loop step provider to pause.");
+
+            ((Behaviour)networkLoopStepProvider).enabled = false;
+        }
+
+        /// <summary>
+        /// Receives and flushes the allocation case's traffic a frame at a time, sending nothing new, until a condition holds or
+        /// <see cref="MaximumWaitSeconds"/> passes.
+        /// </summary>
+        /// <param name="isDone">The condition.</param>
+        /// <returns>The coroutine driving the wait.</returns>
+        private IEnumerator DrainTraffic(Func<bool> isDone)
+        {
+            float deadlineSeconds = Time.realtimeSinceStartup + MaximumWaitSeconds;
+
+            while (!isDone() && Time.realtimeSinceStartup < deadlineSeconds)
+            {
+                _traffic.Receive();
+                _traffic.ReturnReceivedPackets();
+                _traffic.Flush();
 
                 yield return null;
             }
@@ -1658,6 +1823,350 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
         /// <inheritdoc/>
         public void OnClientConnecting(Connection connection) => _serverManager.DenyClient(connection, new UnityTransportPlayTestDenyNotice { Reason = _reason });
+    }
+
+    /// <summary>
+    /// Drives the server socket and the client socket of one live link directly with packets of raw bytes, so a case can measure the
+    /// transport's own receiving, sending and flushing apart from the engine's.
+    /// </summary>
+    /// <remarks>
+    /// Both peers' network loops must be paused, or the engine would read the raw packets as its own. The sockets' protected send and
+    /// receive are bound once and every packet is built once. The packets' sender belongs to no CoreManager, so the engine returns each
+    /// sent packet at once instead of queueing it for the paused loop to return.
+    /// </remarks>
+    internal sealed class UnityTransportPlayTestTraffic
+    {
+        /// <summary>
+        /// What the server socket has received.
+        /// </summary>
+        public readonly ReceivedPacketCounts ServerReceived = new();
+        /// <summary>
+        /// What the client socket has received.
+        /// </summary>
+        public readonly ReceivedPacketCounts ClientReceived = new();
+        /// <summary>
+        /// The split reliable packets each socket has sent.
+        /// </summary>
+        public int SentSplitPacketCount { get; private set; }
+        /// <summary>
+        /// The small reliable packets each socket has sent, which is also how many small unreliable packets it has sent.
+        /// </summary>
+        public int SentSmallPacketCount { get; private set; }
+        /// <summary>
+        /// True while the server socket has reliable packets waiting for room in the driver.
+        /// </summary>
+        public bool IsServerSendQueued => _serverSendQueue.PendingNetworkConnections.Count > 0;
+        /// <summary>
+        /// True while the client socket has reliable packets waiting for room in the driver.
+        /// </summary>
+        public bool IsClientSendQueued => _clientSendQueue.PendingNetworkConnections.Count > 0;
+        /// <summary>
+        /// True while either socket has reliable packets waiting for room in the driver.
+        /// </summary>
+        public bool IsAnySendQueued => IsServerSendQueued || IsClientSendQueued;
+        /// <summary>
+        /// True once each socket has received every reliable packet the other sent.
+        /// </summary>
+        public bool IsEveryReliablePacketReceived => ServerReceived.IsEveryReliablePacketReceived(SentSplitPacketCount, SentSmallPacketCount) && ClientReceived.IsEveryReliablePacketReceived(SentSplitPacketCount, SentSmallPacketCount);
+        /// <summary>
+        /// The server socket.
+        /// </summary>
+        private readonly UnityTransportServerSocket _serverSocket;
+        /// <summary>
+        /// The client socket.
+        /// </summary>
+        private readonly UnityTransportClientSocket _clientSocket;
+        /// <summary>
+        /// The server socket's send queue, read to tell when it has packets waiting.
+        /// </summary>
+        private readonly UnityTransportSendQueue _serverSendQueue;
+        /// <summary>
+        /// The client socket's send queue, read to tell when it has packets waiting.
+        /// </summary>
+        private readonly UnityTransportSendQueue _clientSendQueue;
+        /// <summary>
+        /// The server socket's send.
+        /// </summary>
+        private readonly SendPacketHandler _sendServerPacket;
+        /// <summary>
+        /// The client socket's send.
+        /// </summary>
+        private readonly SendPacketHandler _sendClientPacket;
+        /// <summary>
+        /// The server socket's receive.
+        /// </summary>
+        private readonly ReceivePacketsHandler _receiveServerPackets;
+        /// <summary>
+        /// The client socket's receive.
+        /// </summary>
+        private readonly ReceivePacketsHandler _receiveClientPackets;
+        /// <summary>
+        /// The server's small reliable packet.
+        /// </summary>
+        private readonly OutgoingPacket _serverReliablePacket;
+        /// <summary>
+        /// The server's small unreliable packet.
+        /// </summary>
+        private readonly OutgoingPacket _serverUnreliablePacket;
+        /// <summary>
+        /// The server's split reliable packet.
+        /// </summary>
+        private readonly OutgoingPacket _serverSplitPacket;
+        /// <summary>
+        /// The client's small reliable packet.
+        /// </summary>
+        private readonly OutgoingPacket _clientReliablePacket;
+        /// <summary>
+        /// The client's small unreliable packet.
+        /// </summary>
+        private readonly OutgoingPacket _clientUnreliablePacket;
+        /// <summary>
+        /// The client's split reliable packet.
+        /// </summary>
+        private readonly OutgoingPacket _clientSplitPacket;
+        /// <summary>
+        /// The length of a split reliable packet, in bytes.
+        /// </summary>
+        private readonly int _splitPacketBytes;
+        /// <summary>
+        /// The sender of every packet, rented from <see cref="ResettableObjectPool{T0}"/> and returned by <see cref="Release"/>.
+        /// </summary>
+        private Connection _senderConnection;
+        /// <summary>
+        /// The packets the server socket received in the last receive.
+        /// </summary>
+        /// <remarks>Created with room for a frame's packets, so a measured receive never grows it.</remarks>
+        private List<IncomingPacket> _serverReceivedPackets = new(ReceivedPacketCapacity);
+        /// <summary>
+        /// The packets the client socket received in the last receive.
+        /// </summary>
+        /// <remarks>Created with room for a frame's packets, so a measured receive never grows it.</remarks>
+        private List<IncomingPacket> _clientReceivedPackets = new(ReceivedPacketCapacity);
+        /// <summary>
+        /// The length of a small packet, in bytes.
+        /// </summary>
+        private const int SmallPacketBytes = 37;
+        /// <summary>
+        /// The value of every byte of a small packet, so one is told apart from an engine packet of the same length.
+        /// </summary>
+        private const byte SmallPacketByte = 0xA5;
+        /// <summary>
+        /// How many full pieces a split reliable packet is sent in.
+        /// </summary>
+        private const int SplitPacketPieceCount = 3;
+        /// <summary>
+        /// How many split reliable packets a burst sends each way: more pieces than one flush may queue in the driver, so part of every
+        /// burst waits in the send queue.
+        /// </summary>
+        private const int BurstPacketCount = UnityTransportSendQueue.ReliablePiecesPerFlush / SplitPacketPieceCount + 1;
+        /// <summary>
+        /// The packets each receive collection has room for.
+        /// </summary>
+        private const int ReceivedPacketCapacity = 1024;
+
+        /// <summary>
+        /// Binds the sockets' send and receive, finds their send queues and builds the packets.
+        /// </summary>
+        /// <param name="serverSocket">The server socket.</param>
+        /// <param name="remoteClientConnection">The server's Connection for the client, which the server's packets are sent to.</param>
+        /// <param name="clientSocket">The client socket.</param>
+        /// <param name="serverConnection">The client's Connection for the server, which the client's packets are sent to.</param>
+        /// <param name="reliablePayloadBytes">The largest payload one packet on the reliable pipeline carries, in bytes, which sizes the split packet.</param>
+        public UnityTransportPlayTestTraffic(UnityTransportServerSocket serverSocket, Connection remoteClientConnection, UnityTransportClientSocket clientSocket, Connection serverConnection, int reliablePayloadBytes)
+        {
+            _serverSocket = serverSocket;
+            _clientSocket = clientSocket;
+            _serverSendQueue = GetSendQueue(serverSocket);
+            _clientSendQueue = GetSendQueue(clientSocket);
+            _sendServerPacket = BindSocketMethod<SendPacketHandler>(serverSocket, "SendPacket");
+            _sendClientPacket = BindSocketMethod<SendPacketHandler>(clientSocket, "SendPacket");
+            _receiveServerPackets = BindSocketMethod<ReceivePacketsHandler>(serverSocket, "ReceivePackets");
+            _receiveClientPackets = BindSocketMethod<ReceivePacketsHandler>(clientSocket, "ReceivePackets");
+            _senderConnection = ResettableObjectPool<Connection>.Rent();
+
+            byte[] smallBytes = new byte[SmallPacketBytes];
+
+            for (int i = 0; i < smallBytes.Length; i++)
+                smallBytes[i] = SmallPacketByte;
+
+            ArraySegment<byte> smallPayload = new(smallBytes);
+            ArraySegment<byte> splitPayload = new(new byte[SplitPacketPieceCount * (reliablePayloadBytes - UnityTransportDriverIO.ReliableHeaderBytes)]);
+            _splitPacketBytes = splitPayload.Count;
+
+            _serverReliablePacket = new(smallPayload, Channel.Reliable, writer: null, _senderConnection, remoteClientConnection);
+            _serverUnreliablePacket = new(smallPayload, Channel.Unreliable, writer: null, _senderConnection, remoteClientConnection);
+            _serverSplitPacket = new(splitPayload, Channel.Reliable, writer: null, _senderConnection, remoteClientConnection);
+            _clientReliablePacket = new(smallPayload, Channel.Reliable, writer: null, _senderConnection, serverConnection);
+            _clientUnreliablePacket = new(smallPayload, Channel.Unreliable, writer: null, _senderConnection, serverConnection);
+            _clientSplitPacket = new(splitPayload, Channel.Reliable, writer: null, _senderConnection, serverConnection);
+        }
+
+        /// <summary>
+        /// Receives on both sockets, which also drains their queued reliable packets.
+        /// </summary>
+        public void Receive()
+        {
+            _receiveServerPackets(ref _serverReceivedPackets);
+            _receiveClientPackets(ref _clientReceivedPackets);
+        }
+
+        /// <summary>
+        /// Counts the packets received since the last call and returns their payloads to the pool.
+        /// </summary>
+        public void ReturnReceivedPackets()
+        {
+            CountAndReturnPackets(_serverReceivedPackets, ServerReceived);
+            CountAndReturnPackets(_clientReceivedPackets, ClientReceived);
+        }
+
+        /// <summary>
+        /// Sends a small reliable, a small unreliable and a split reliable packet each way.
+        /// </summary>
+        public void Send()
+        {
+            _sendServerPacket(_serverReliablePacket);
+            _sendServerPacket(_serverUnreliablePacket);
+            _sendServerPacket(_serverSplitPacket);
+            _sendClientPacket(_clientReliablePacket);
+            _sendClientPacket(_clientUnreliablePacket);
+            _sendClientPacket(_clientSplitPacket);
+
+            SentSmallPacketCount++;
+            SentSplitPacketCount++;
+        }
+
+        /// <summary>
+        /// Sends <see cref="BurstPacketCount"/> split reliable packets each way.
+        /// </summary>
+        public void SendBurst()
+        {
+            for (int i = 0; i < BurstPacketCount; i++)
+            {
+                _sendServerPacket(_serverSplitPacket);
+                _sendClientPacket(_clientSplitPacket);
+            }
+
+            SentSplitPacketCount += BurstPacketCount;
+        }
+
+        /// <summary>
+        /// Hands both sockets' sends to the network.
+        /// </summary>
+        public void Flush()
+        {
+            _serverSocket.FlushSends();
+            _clientSocket.FlushSends();
+        }
+
+        /// <summary>
+        /// Returns the payloads still held and the sender.
+        /// </summary>
+        public void Release()
+        {
+            ReturnReceivedPackets();
+            ResettableObjectPool<Connection>.ReturnAndNullifyReference(ref _senderConnection);
+        }
+
+        /// <summary>
+        /// Counts received packets by kind, returns every payload to its pool and empties the collection.
+        /// </summary>
+        /// <param name="receivedPackets">The received packets.</param>
+        /// <param name="receivedPacketCounts">The counts of the socket that received them.</param>
+        /// <remarks>A packet of the engine's still in flight when the loops paused is returned without being counted.</remarks>
+        private void CountAndReturnPackets(List<IncomingPacket> receivedPackets, ReceivedPacketCounts receivedPacketCounts)
+        {
+            foreach (IncomingPacket incomingPacket in receivedPackets)
+            {
+                ArraySegment<byte> payload = incomingPacket.Payload;
+
+                if (incomingPacket.Channel is Channel.Reliable && payload.Count == _splitPacketBytes)
+                    receivedPacketCounts.SplitPacketCount++;
+                else if (IsSmallPacket(payload) && incomingPacket.Channel is Channel.Reliable)
+                    receivedPacketCounts.SmallReliablePacketCount++;
+                else if (IsSmallPacket(payload))
+                    receivedPacketCounts.UnreliablePacketCount++;
+
+                incomingPacket.ReturnPayloadArray();
+            }
+
+            receivedPackets.Clear();
+        }
+
+        /// <summary>
+        /// Returns whether a received payload is one of the small packets.
+        /// </summary>
+        /// <param name="payload">The payload.</param>
+        /// <returns><see langword="true"/> when it has the small packets' length and every byte is <see cref="SmallPacketByte"/>.</returns>
+        private static bool IsSmallPacket(ArraySegment<byte> payload)
+        {
+            if (payload.Count != SmallPacketBytes)
+                return false;
+
+            for (int i = 0; i < payload.Count; i++)
+            {
+                if (payload.Array[payload.Offset + i] != SmallPacketByte)
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Reads a socket's private send queue.
+        /// </summary>
+        /// <param name="socket">The socket.</param>
+        /// <returns>The queue.</returns>
+        private static UnityTransportSendQueue GetSendQueue(object socket) =>
+            (UnityTransportSendQueue)socket.GetType().GetField("_sendQueue", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(socket);
+
+        /// <summary>
+        /// Binds a protected method of a socket to a delegate.
+        /// </summary>
+        /// <typeparam name="T0">The delegate type, whose signature the method's matches.</typeparam>
+        /// <param name="socket">The socket.</param>
+        /// <param name="methodName">The method's name.</param>
+        /// <returns>The delegate, bound to <paramref name="socket"/>.</returns>
+        private static T0 BindSocketMethod<T0>(object socket, string methodName) where T0 : Delegate =>
+            (T0)Delegate.CreateDelegate(typeof(T0), socket, socket.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic));
+
+        /// <summary>
+        /// The packets one socket has received, by kind.
+        /// </summary>
+        public sealed class ReceivedPacketCounts
+        {
+            /// <summary>
+            /// The split reliable packets received whole.
+            /// </summary>
+            public int SplitPacketCount;
+            /// <summary>
+            /// The small reliable packets received.
+            /// </summary>
+            public int SmallReliablePacketCount;
+            /// <summary>
+            /// The small unreliable packets received.
+            /// </summary>
+            public int UnreliablePacketCount;
+
+            /// <summary>
+            /// Returns whether every reliable packet the other socket sent has arrived.
+            /// </summary>
+            /// <param name="sentSplitPacketCount">The split reliable packets sent.</param>
+            /// <param name="sentSmallPacketCount">The small reliable packets sent.</param>
+            /// <returns><see langword="true"/> when both counts are reached.</returns>
+            public bool IsEveryReliablePacketReceived(int sentSplitPacketCount, int sentSmallPacketCount) =>
+                SplitPacketCount == sentSplitPacketCount && SmallReliablePacketCount == sentSmallPacketCount;
+        }
+
+        /// <summary>
+        /// Hands one packet to a socket's protected send.
+        /// </summary>
+        /// <param name="outgoingPacket">The packet.</param>
+        private delegate void SendPacketHandler(OutgoingPacket outgoingPacket);
+        /// <summary>
+        /// Drains a socket's received packets through its protected receive.
+        /// </summary>
+        /// <param name="receivedPackets">The collection receiving the packets.</param>
+        private delegate void ReceivePacketsHandler(ref List<IncomingPacket> receivedPackets);
     }
 
     /// <summary>
