@@ -1,0 +1,26 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Editor",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Editor",
+    "references": [
+        "Nucleus.Integrations.UnityTransport",
+        "Nucleus.Integrations.Unity",
+        "Nucleus.Integrations.Unity.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.transport",
+            "expression": "",
+            "define": "NUCLEUS_UNITY_TRANSPORT"
+        }
+    ],
+    "noEngineReferences": false
+}

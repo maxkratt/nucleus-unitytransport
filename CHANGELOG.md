@@ -1,5 +1,10 @@
 # Changelog
 
+## Nucleus Unity Transport 0.4.0
+- Added the `NucleusUnityTransport` component. Put it on the UnityCoreManager's GameObject and set the transport up in the inspector. Settings are grouped into Connection (Security collapsed), Session and Advanced; fields Relay doesn't use are hidden; the running server shows while playing. Relay data and the connecting client filter are set from code.
+- Added simulated network conditions through Unity Transport's simulator: latency, jitter, loss and duplication on each peer's sends. Conditions set before starting can be changed or cleared mid-session. Conditions first set mid-session apply from the next start. Out of order delivery and the seed aren't supported and log a warning.
+- Added the `-addressing` launch argument (a `UnityTransportAddressing` name, any case) next to `-port` and `-address`.
+
 ## Nucleus Unity Transport 0.3.1
 - With `MaximumClientPacketBytes` unset, the engine's `ClientLimits.MaximumPacketBytes` now applies while `ServerManager.ClientLimits` is enabled. Before, a client could grow the server's join buffer without limit.
 

@@ -58,6 +58,18 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         private const float QuietWaitSeconds = 3f;
 
         /// <summary>
+        /// The latency the simulation cases ask each peer to add to its sends, in milliseconds.
+        /// </summary>
+        private const int SimulatedLatencyMilliseconds = 400;
+        /// <summary>
+        /// The share of the simulated latency a message must take at least, allowing for the clock's granularity.
+        /// </summary>
+        private const float LatencyFloorShare = 0.75f;
+        /// <summary>
+        /// The share of the simulated latency a message must take less than once the simulation is cleared on live drivers.
+        /// </summary>
+        private const float LatencyCeilingShare = 0.6f;
+        /// <summary>
         /// The text of the unreliable message a case sends every frame.
         /// </summary>
         private const string TickText = "tick";
@@ -170,6 +182,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The reason the kicked or refused client received, or <see langword="null"/> before one arrives.
         /// </summary>
         private string _receivedKickReason;
+        /// <summary>
+        /// How long the last measured message took to arrive, in seconds.
+        /// </summary>
+        private float _measuredSeconds;
         /// <summary>
         /// How many remote clients, never the host's own, the server has authenticated.
         /// </summary>
@@ -1295,6 +1311,201 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(0, clientSockets.RefusedUnreliableSendCount, "The client's driver refused an unreliable send.");
             Assert.IsTrue(IsClientConnected(clientCoreManager), "The link dropped during the traffic.");
         }
+
+        /// <summary>
+        /// Conditions set before a start put the simulator in both peers' drivers: a message from the client takes at least the latency to reach the server.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_SimulatedLatencySetBeforeStart_DelaysMessagesByAtLeastTheLatency()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
+
+            yield return EnableSimulatedLatency(serverTransportManager);
+            yield return EnableSimulatedLatency(clientTransportManager);
+            yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
+
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client never authenticated through the simulated link.");
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            yield return MeasureClientMessage(serverCoreManager, serverConnection);
+
+            Assert.AreEqual(1, _serverReceivedTexts.Count, "The message never reached the server.");
+            Assert.GreaterOrEqual(_measuredSeconds, SimulatedLatencyMilliseconds / 1000f * LatencyFloorShare, "The message arrived sooner than the simulated latency allows.");
+        }
+
+        /// <summary>
+        /// Conditions cleared on drivers that carry the simulator take effect at once: the next message is no longer delayed.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_SimulatedLatencyClearedWhileConnected_StopsDelayingMessages()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
+
+            yield return EnableSimulatedLatency(serverTransportManager);
+            yield return EnableSimulatedLatency(clientTransportManager);
+            yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
+
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client never authenticated through the simulated link.");
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            ((UnityTransportSockets)serverTransportManager.Transports[0]).SetNetworkConditions(networkConditions: null);
+            ((UnityTransportSockets)clientTransportManager.Transports[0]).SetNetworkConditions(networkConditions: null);
+
+            yield return MeasureClientMessage(serverCoreManager, serverConnection);
+
+            Assert.AreEqual(1, _serverReceivedTexts.Count, "The message never reached the server.");
+            Assert.Less(_measuredSeconds, SimulatedLatencyMilliseconds / 1000f * LatencyCeilingShare, "The message was still delayed after the conditions were cleared.");
+        }
+
+        /// <summary>
+        /// Conditions set on drivers created without the simulator cannot apply, so the transport warns that they wait for the next start.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator SimulatedLatencySetOnPlainDrivers_WarnsThatItAppliesFromTheNextStart()
+        {
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", ProbeFreePort(), serverAddress: null, out UnityTransportManager serverTransportManager);
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+
+            LogAssert.Expect(LogType.Warning, new Regex("created without simulated network conditions"));
+            ((UnityTransportSockets)serverTransportManager.Transports[0]).SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = SimulatedLatencyMilliseconds });
+
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server stopped.");
+        }
+
+        /// <summary>
+        /// The addressing launch argument reads a member name without regard to case, and text that names none is refused with an error and leaves the setting alone.
+        /// </summary>
+        [Test]
+        public void AddressingArgument_ReadsAnyCaseAndRefusesBadText()
+        {
+            UnityTransportSockets unityTransportSockets = new();
+
+            unityTransportSockets.ApplyCommandLineArguments(new CommandLineArguments(new[] { "game.exe", "-addressing", "websocket" }));
+            Assert.AreEqual(UnityTransportAddressing.WebSocket, unityTransportSockets.Addressing);
+
+            unityTransportSockets.ApplyCommandLineArguments(new CommandLineArguments(new[] { "--addressing=UDPANDWEBSOCKET" }));
+            Assert.AreEqual(UnityTransportAddressing.UdpAndWebSocket, unityTransportSockets.Addressing);
+
+            LogAssert.Expect(LogType.Error, new Regex("is not one of"));
+            unityTransportSockets.ApplyCommandLineArguments(new CommandLineArguments(new[] { "-addressing", "carrier-pigeon" }));
+
+            LogAssert.Expect(LogType.Error, new Regex("is not one of"));
+            unityTransportSockets.ApplyCommandLineArguments(new CommandLineArguments(new[] { "-addressing", "9" }));
+
+            Assert.AreEqual(UnityTransportAddressing.UdpAndWebSocket, unityTransportSockets.Addressing, "A refused value changed the setting.");
+        }
+
+        /// <summary>
+        /// The component applies its serialized fields to the transport it adds, and forwards the properties a game sets at runtime.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Component_AppliesItsFieldsToTheTransportAndForwardsRuntimeProperties()
+        {
+            ushort port = ProbeFreePort();
+            GameObject peerObject = new("Component");
+            peerObject.SetActive(false);
+            _createdObjects.Add(peerObject);
+
+            peerObject.AddComponent<UnityCoreManager>();
+            UnityTransportManager unityTransportManager = peerObject.AddComponent<UnityTransportManager>();
+            NucleusUnityTransport nucleusUnityTransport = peerObject.AddComponent<NucleusUnityTransport>();
+
+            SetSerializedField(nucleusUnityTransport, "_port", port);
+            SetSerializedField(nucleusUnityTransport, "_maximumConnections", 7u);
+            SetSerializedField(nucleusUnityTransport, "_connectingTimeoutSeconds", (ushort)4);
+            SetSerializedField(nucleusUnityTransport, "_idleTimeoutSeconds", (ushort)9);
+            SetSerializedField(nucleusUnityTransport, "_maximumClientPacketBytes", 2048u);
+            SetSerializedField(nucleusUnityTransport, "_serverCommonName", "example.test");
+            nucleusUnityTransport.Addressing = UnityTransportAddressing.WebSocket;
+            nucleusUnityTransport.BindAddress = UnityTransportSockets.LocalhostText;
+            nucleusUnityTransport.ServerAddress = "127.0.0.1:1234";
+
+            peerObject.SetActive(true);
+
+            yield return WaitForTask(unityTransportManager.StartServerAsync());
+
+            UnityTransportSockets unityTransportSockets = (UnityTransportSockets)unityTransportManager.Transports[0];
+
+            Assert.AreSame(unityTransportSockets, nucleusUnityTransport.Transport, "The component does not hold the transport it added.");
+            Assert.AreEqual(port, unityTransportSockets.Configuration.Port);
+            Assert.AreEqual(UnityTransportSockets.LocalhostText, unityTransportSockets.Configuration.BindAddress);
+            Assert.AreEqual(4, (int)unityTransportSockets.Configuration.ConnectingTimeoutSeconds);
+            Assert.AreEqual(9, (int)unityTransportSockets.Configuration.ConnectedTimeoutSeconds);
+            Assert.AreEqual(7u, (uint)unityTransportSockets.ServerConfiguration.MaximumConnections);
+            Assert.AreEqual(2048u, unityTransportSockets.MaximumClientPacketBytes);
+            Assert.AreEqual("example.test", unityTransportSockets.ServerCommonName);
+            Assert.AreEqual(UnityTransportAddressing.WebSocket, unityTransportSockets.Addressing);
+            Assert.AreEqual("127.0.0.1:1234", unityTransportSockets.ServerAddress);
+            Assert.IsTrue(unityTransportSockets.ServerSocket.IsListening, "The server did not listen with the component's settings.");
+
+            nucleusUnityTransport.Addressing = UnityTransportAddressing.Udp;
+            nucleusUnityTransport.ServerAddress = "127.0.0.1:4321";
+
+            Assert.AreEqual(UnityTransportAddressing.Udp, unityTransportSockets.Addressing, "The addressing was not forwarded.");
+            Assert.AreEqual("127.0.0.1:4321", unityTransportSockets.ServerAddress, "The server address was not forwarded.");
+        }
+
+        /// <summary>
+        /// Adds a peer's transports, then has them simulate latency, before any of them starts.
+        /// </summary>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <returns>The coroutine driving the wait.</returns>
+        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager)
+        {
+            yield return WaitForTask(unityTransportManager.EnsureAddedAsync());
+
+            unityTransportManager.SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = SimulatedLatencyMilliseconds });
+        }
+
+        /// <summary>
+        /// Sends one reliable message from the client to the server and records, in <see cref="_measuredSeconds"/>, how long it took to arrive.
+        /// </summary>
+        /// <param name="serverCoreManager">The server peer.</param>
+        /// <param name="serverConnection">The client's connection to the server.</param>
+        /// <returns>The coroutine driving the measurement.</returns>
+        private IEnumerator MeasureClientMessage(UnityCoreManager serverCoreManager, Connection serverConnection)
+        {
+            int receivedCount = _serverReceivedTexts.Count;
+            MessageManager serverMessageManager = serverCoreManager.CoreManager.MessageManager;
+            serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+
+            try
+            {
+                float startSeconds = Time.realtimeSinceStartup;
+
+                serverConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestText { Text = ClientText });
+
+                yield return WaitUntil(() => _serverReceivedTexts.Count > receivedCount);
+
+                _measuredSeconds = Time.realtimeSinceStartup - startSeconds;
+            }
+            finally
+            {
+                serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
+            }
+        }
+
+        /// <summary>
+        /// Sets a private serialized field of a component, as the inspector would.
+        /// </summary>
+        /// <param name="component">The component.</param>
+        /// <param name="fieldName">The field's name.</param>
+        /// <param name="value">The value, of the field's type.</param>
+        private static void SetSerializedField(Component component, string fieldName, object value) =>
+            component.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(component, value);
 
         /// <summary>
         /// Builds a message whose bytes follow the pattern <see cref="IsBytesMessageIntact"/> checks.

@@ -130,6 +130,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         public const string AddressArgument = "address";
         /// <summary>
+        /// The launch-argument flag which sets <see cref="Addressing"/>, by the name of a <see cref="UnityTransportAddressing"/> member without regard to case.
+        /// </summary>
+        public const string AddressingArgument = "addressing";
+        /// <summary>
         /// The <see cref="MaximumClientPacketBytes"/> that sets no limit.
         /// </summary>
         public const uint UnsetMaximumClientPacketBytes = 0;
@@ -137,6 +141,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// True when <see cref="RelayServerData"/> says the Relay connection runs over WebSocket.
         /// </summary>
         internal bool IsRelayWebSocket => RelayServerData is { IsWebSocket: 1 };
+        /// <summary>
+        /// True while the conditions set simulate something, so a driver created now carries Unity Transport's simulator layer.
+        /// </summary>
+        internal bool IsSimulatingNetworkConditions => _networkConditions is { IsSimulating: true };
         /// <summary>
         /// The most reliable bytes a link may have waiting for room in the driver, past which the link is closed.
         /// </summary>
@@ -216,13 +224,29 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <inheritdoc/>
-        /// <remarks>Recorded only; simulated conditions are not applied to the driver yet.</remarks>
+        /// <remarks>
+        /// Latency, jitter, loss and duplication are simulated by Unity Transport's simulator layer on the send side of each peer's drivers.
+        /// A driver has the layer only when it was created while conditions were set, so conditions set on a running driver that was
+        /// created without them apply from the next start, and a warning says so; changing or clearing conditions on a driver that has the
+        /// layer applies at once. Unity Transport cannot reorder packets beyond what jitter does, so <see cref="NetworkConditions.OutOfOrderChance"/>
+        /// is ignored, and it cannot be seeded, so <see cref="NetworkConditions.Seed"/> is too. The host's own client, paired in process,
+        /// has no driver and is unaffected.
+        /// </remarks>
         public override void SetNetworkConditions(NetworkConditions? networkConditions)
         {
             _networkConditions = networkConditions;
 
-            if (networkConditions is { IsSimulating: true })
-                Logger<UnityTransportSockets>.LogWarning("Simulated network conditions are not supported by this transport yet, so they were ignored.");
+            if (networkConditions is { OutOfOrderChance: > 0f })
+                Logger<UnityTransportSockets>.LogWarning("Unity Transport cannot reorder packets beyond what jitter does, so the out of order condition was ignored.");
+
+            NetworkSimulatorParameter networkSimulatorParameter = CreateNetworkSimulatorParameter();
+
+            // Both are applied, so neither is skipped when the other has no simulator layer.
+            bool isServerApplied = ServerSocket?.TryModifyNetworkSimulator(networkSimulatorParameter) ?? true;
+            bool isClientApplied = ClientSocket?.TryModifyNetworkSimulator(networkSimulatorParameter) ?? true;
+
+            if (IsSimulatingNetworkConditions && !(isServerApplied && isClientApplied))
+                Logger<UnityTransportSockets>.LogWarning("A running driver was created without simulated network conditions and cannot take them, so they apply from the next start.");
         }
 
         /// <inheritdoc/>
@@ -283,6 +307,13 @@ namespace Nucleus.Integrations.UnityTransport
             networkSettings.WithNetworkConfigParameters(connectTimeoutMS: connectTimeoutMilliseconds, maxConnectAttempts: maximumConnectAttempts, disconnectTimeoutMS: disconnectTimeoutMilliseconds);
             networkSettings.WithReliableStageParameters(windowSize: ReliableWindowSize);
 
+            if (IsSimulatingNetworkConditions)
+            {
+                NetworkSimulatorParameter networkSimulatorParameter = CreateNetworkSimulatorParameter();
+
+                networkSettings.AddRawParameterStruct(ref networkSimulatorParameter);
+            }
+
             if (Addressing is UnityTransportAddressing.Relay)
             {
                 RelayServerData relayServerData = RelayServerData.Value;
@@ -320,6 +351,32 @@ namespace Nucleus.Integrations.UnityTransport
 
             return NetworkParameterConstants.MaxMessageSize - driver.MaxHeaderSize(reliablePipeline);
         }
+
+        /// <summary>
+        /// Builds Unity Transport's simulator parameters from the conditions set, or all zero when none are.
+        /// </summary>
+        /// <returns>The parameters, with every value inside the range <see cref="NetworkSimulatorParameter.Validate"/> accepts.</returns>
+        /// <remarks>Negative delays are raised to zero, a chance that is not a number is read as zero, and percentages are clamped to 0 through 100, so conditions never fail validation.</remarks>
+        private NetworkSimulatorParameter CreateNetworkSimulatorParameter()
+        {
+            if (_networkConditions is not { IsSimulating: true } networkConditions)
+                return default;
+
+            return new()
+            {
+                SendDelayMS = (uint)Math.Max(0, networkConditions.LatencyMilliseconds),
+                SendJitterMS = (uint)Math.Max(0, networkConditions.JitterMilliseconds),
+                SendPacketLossPercent = ToPercent(networkConditions.PacketLossChance),
+                SendDuplicatePercent = ToPercent(networkConditions.DuplicateChance)
+            };
+        }
+
+        /// <summary>
+        /// Converts a chance from 0 to 1 into a percentage from 0 to 100.
+        /// </summary>
+        /// <param name="chance">The chance, where one that is not a number counts as zero.</param>
+        /// <returns>The percentage, clamped to 0 through 100.</returns>
+        private static float ToPercent(float chance) => float.IsNaN(chance) ? 0f : Math.Clamp(chance * 100f, 0f, 100f);
 
         /// <summary>
         /// Changes a socket's local Connection state, logging when the engine refuses.
@@ -411,13 +468,21 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <inheritdoc/>
-        /// <remarks>Adds <see cref="AddressArgument"/>.</remarks>
+        /// <remarks>Adds <see cref="AddressArgument"/> and <see cref="AddressingArgument"/>.</remarks>
         protected override void OnApplyCommandLineArguments(CommandLineArguments commandLineArguments)
         {
             base.OnApplyCommandLineArguments(commandLineArguments);
 
             if (commandLineArguments.TryGetValue(AddressArgument, out string address))
                 ServerAddress = address;
+
+            if (!commandLineArguments.TryGetValue(AddressingArgument, out string addressingText))
+                return;
+
+            if (Enum.TryParse(addressingText, ignoreCase: true, out UnityTransportAddressing addressing) && Enum.IsDefined(typeof(UnityTransportAddressing), addressing))
+                Addressing = addressing;
+            else
+                Logger<UnityTransportSockets>.LogError($"The launch argument [{AddressingArgument}] value [{addressingText}] is not one of [{string.Join(", ", Enum.GetNames(typeof(UnityTransportAddressing)))}].");
         }
 
         /// <summary>

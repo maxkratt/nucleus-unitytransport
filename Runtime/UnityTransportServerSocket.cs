@@ -32,6 +32,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// <inheritdoc/>
         public override bool IsEmulated { get; protected set; } = false;
         /// <summary>
+        /// True while the server listens through Relay and the Relay server has confirmed its allocation.
+        /// </summary>
+        public bool IsRelayAllocationEstablished => _isRelay && _relayConnectionStatus is RelayConnectionStatus.Established;
+        /// <summary>
         /// True while the server is listening.
         /// </summary>
         internal bool IsListening => _driver.DriverCount > 0;
@@ -44,6 +48,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         /// <remarks>Every driver creates its pipelines in the same order, so the two pipeline fields below name them on all of them.</remarks>
         private MultiNetworkDriver _driver;
+        /// <summary>
+        /// True while the listening drivers were created with Unity Transport's simulator layer.
+        /// </summary>
+        private bool _isDriverSimulated;
         /// <summary>
         /// The pipeline the reliable channel rides.
         /// </summary>
@@ -168,6 +176,25 @@ namespace Nucleus.Integrations.UnityTransport
                 return false;
 
             IncomingPackets.Enqueue(new(CopyIntoOwnedPayload(outgoingPacket.Payload, out _), outgoingPacket.Channel, loopbackConnection));
+
+            return true;
+        }
+
+        /// <summary>
+        /// Gives every listening driver new simulator parameters.
+        /// </summary>
+        /// <param name="networkSimulatorParameter">The parameters to apply.</param>
+        /// <returns><see langword="false"/> when the server is listening on drivers created without the simulator layer, which cannot take them; otherwise <see langword="true"/>, including when it is not listening.</returns>
+        internal bool TryModifyNetworkSimulator(NetworkSimulatorParameter networkSimulatorParameter)
+        {
+            if (!IsListening)
+                return true;
+
+            if (!_isDriverSimulated)
+                return false;
+
+            for (int id = 1; id <= _driver.DriverCount; id++)
+                _driver.GetDriver(id).ModifyNetworkSimulatorParameters(networkSimulatorParameter);
 
             return true;
         }
@@ -457,6 +484,7 @@ namespace Nucleus.Integrations.UnityTransport
             }
 
             _driver.AddDriver(driver);
+            _isDriverSimulated = _unityTransportSockets.IsSimulatingNetworkConditions;
 
             _reliablePipeline = reliablePipeline;
             _unreliablePipeline = unreliablePipeline;
@@ -773,6 +801,7 @@ namespace Nucleus.Integrations.UnityTransport
                 _driver.Dispose();
 
             _driver = default;
+            _isDriverSimulated = false;
             _isRelay = false;
             _connectionsByNetworkConnection.Clear();
             _networkConnectionsByConnection.Clear();

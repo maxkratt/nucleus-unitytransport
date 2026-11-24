@@ -33,6 +33,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         private NetworkDriver _driver;
         /// <summary>
+        /// True while the driver was created with Unity Transport's simulator layer.
+        /// </summary>
+        private bool _isDriverSimulated;
+        /// <summary>
         /// The client's connection to the server.
         /// </summary>
         private NetworkConnection _networkConnection;
@@ -97,6 +101,24 @@ namespace Nucleus.Integrations.UnityTransport
             NetworkPipeline pipeline = channel is Channel.Reliable ? _reliablePipeline : _unreliablePipeline;
             headerBytes = _driver.MaxHeaderSize(pipeline);
             payloadBytes = _driver.GetMaxSupportedPayloadSize(_networkConnection, pipeline);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Gives the driver new simulator parameters.
+        /// </summary>
+        /// <param name="networkSimulatorParameter">The parameters to apply.</param>
+        /// <returns><see langword="false"/> when the client has a driver created without the simulator layer, which cannot take them; otherwise <see langword="true"/>, including when it has no driver.</returns>
+        internal bool TryModifyNetworkSimulator(NetworkSimulatorParameter networkSimulatorParameter)
+        {
+            if (!_driver.IsCreated)
+                return true;
+
+            if (!_isDriverSimulated)
+                return false;
+
+            _driver.ModifyNetworkSimulatorParameters(networkSimulatorParameter);
 
             return true;
         }
@@ -362,6 +384,7 @@ namespace Nucleus.Integrations.UnityTransport
                 return ConnectionStateChangeResult.UnspecifiedError;
             }
 
+            _isDriverSimulated = _unityTransportSockets.IsSimulatingNetworkConditions;
             _networkConnection = hostName is null ? _driver.Connect(serverEndpoint) : _driver.Connect(new FixedString512Bytes(hostName), port);
 
             string target = hostName is null ? serverEndpoint.ToString() : $"{hostName}:{port}";
@@ -445,6 +468,7 @@ namespace Nucleus.Integrations.UnityTransport
             }
 
             _driver = default;
+            _isDriverSimulated = false;
             _networkConnection = default;
             _sendQueue.Clear();
             UnityTransportDriverIO.DiscardSplitPackets(_splitPackets);
