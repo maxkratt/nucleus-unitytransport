@@ -1,0 +1,23 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Samples.Editor",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Samples.Editor",
+    "references": [
+        "Nucleus.Integrations.UnityTransport.Samples",
+        "Nucleus.Integrations.Unity.Editor"
+    ],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "",
+            "define": "NUCLEUS_SAMPLES_INPUT_SYSTEM"
+        }
+    ],
+    "noEngineReferences": false
+}

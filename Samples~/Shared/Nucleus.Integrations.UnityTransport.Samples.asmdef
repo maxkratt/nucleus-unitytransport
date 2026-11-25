@@ -1,0 +1,23 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Samples",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Samples",
+    "references": [
+        "Nucleus.Integrations.Unity",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "",
+            "define": "NUCLEUS_SAMPLES_INPUT_SYSTEM"
+        }
+    ],
+    "noEngineReferences": false
+}

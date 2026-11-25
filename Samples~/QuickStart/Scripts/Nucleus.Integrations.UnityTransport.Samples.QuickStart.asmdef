@@ -1,0 +1,24 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Samples.QuickStart",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Samples.QuickStart",
+    "references": [
+        "Nucleus.Integrations.UnityTransport",
+        "Nucleus.Integrations.UnityTransport.Samples",
+        "Nucleus.Integrations.Unity"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.transport",
+            "expression": "",
+            "define": "NUCLEUS_UNITY_TRANSPORT"
+        }
+    ],
+    "noEngineReferences": false
+}
