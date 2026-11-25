@@ -1,10 +1,9 @@
-#if NUCLEUS_UNITY_TRANSPORT
 using Nucleus.Connections;
 using Nucleus.Integrations.Unity.Systems;
 using Nucleus.Systems;
 using UnityEngine;
 
-namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
+namespace Nucleus.Integrations.UnityTransport.Samples
 {
     /// <summary>
     /// One player's capsule, tinted by its controller so each player's capsule differs. The capsule's <see cref="PlayerMover"/> moves it.
@@ -13,8 +12,8 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
     /// The scene's <see cref="NetworkPlayerSpawner"/> spawns it on the server and hands control to its player. It adopts the system
     /// the <see cref="Components.NetworkTransform"/> declares rather than declaring one, so the capsule has a single system.
     /// </remarks>
-    [HelpURL("https://github.com/maxkratt/nucleus-unitytransport/blob/master/Samples~/QuickStart/README.md")]
-    public class QuickStartPlayer : NucleusBehaviour
+    [HelpURL("https://github.com/maxkratt/nucleus-unitytransport/blob/master/Samples~/Shared/README.md")]
+    public class PlayerColor : NucleusBehaviour
     {
         /// <summary>
         /// The renderer tinted by the capsule's controller.
@@ -84,4 +83,3 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
         }
     }
 }
-#endif

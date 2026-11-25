@@ -8,13 +8,18 @@
   "samples": [
     {
       "displayName": "Shared",
-      "description": "Name tags, a WASD mover and the sample skin. Every other sample needs it.",
+      "description": "The sample player, its name tag, colour and WASD mover, and the sample skin. Every other sample needs it.",
       "path": "Samples~/Shared"
     },
     {
       "displayName": "Quick Start",
       "description": "Host, run a server or join by address over UDP or WebSocket, and move a capsule.",
       "path": "Samples~/QuickStart"
+    },
+    {
+      "displayName": "Relay",
+      "description": "Host and join through Unity Relay with a join code, over DTLS or secure WebSocket. Needs the Multiplayer Services package.",
+      "path": "Samples~/Relay"
     }
   ],
   "author": {

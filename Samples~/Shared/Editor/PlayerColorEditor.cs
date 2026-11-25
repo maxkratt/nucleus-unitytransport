@@ -1,13 +1,12 @@
-#if NUCLEUS_UNITY_TRANSPORT
 using UnityEditor;
 
-namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart.Editor
+namespace Nucleus.Integrations.UnityTransport.Samples.Editor
 {
     /// <summary>
-    /// Inspector presentation for <see cref="QuickStartPlayer"/>: the tinted renderer.
+    /// Inspector presentation for <see cref="PlayerColor"/>: the tinted renderer.
     /// </summary>
-    [CustomEditor(typeof(QuickStartPlayer))]
-    public class QuickStartPlayerEditor : UnityEditor.Editor
+    [CustomEditor(typeof(PlayerColor))]
+    public class PlayerColorEditor : UnityEditor.Editor
     {
         /// <inheritdoc/>
         public override void OnInspectorGUI()
@@ -22,4 +21,3 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart.Editor
         }
     }
 }
-#endif

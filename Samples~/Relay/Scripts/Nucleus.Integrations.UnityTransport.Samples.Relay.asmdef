@@ -1,0 +1,33 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Samples.Relay",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Samples.Relay",
+    "references": [
+        "Nucleus.Integrations.UnityTransport",
+        "Nucleus.Integrations.UnityTransport.Samples",
+        "Nucleus.Integrations.Unity",
+        "Unity.Networking.Transport",
+        "Unity.Services.Core",
+        "Unity.Services.Authentication",
+        "Unity.Services.Multiplayer"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.transport",
+            "expression": "",
+            "define": "NUCLEUS_UNITY_TRANSPORT"
+        },
+        {
+            "name": "com.unity.services.multiplayer",
+            "expression": "",
+            "define": "NUCLEUS_SAMPLES_MULTIPLAYER_SERVICES"
+        }
+    ],
+    "noEngineReferences": false
+}
