@@ -1,5 +1,12 @@
 # Changelog
 
+## Nucleus Unity Transport 0.5.0
+- Added the Shared sample: the sample player (name tag, colour, WASD mover) and the panel skin. The other samples depend on it.
+- Added the Quick Start sample: host, run a server or join by address over UDP, WebSocket or both. The README covers WebGL and secure WebSocket.
+- Added the Relay sample: host and join with a join code over DTLS or secure WebSocket, desktop or browser. Needs Multiplayer Services.
+- README with every setting, the Relay flow and launch arguments.
+- Agent skill in `Skills~/nucleus-unitytransport`, with a settings reference.
+
 ## Nucleus Unity Transport 0.4.0
 - Added the `NucleusUnityTransport` component. Put it on the UnityCoreManager's GameObject and set the transport up in the inspector. Settings are grouped into Connection (Security collapsed), Session and Advanced; fields Relay doesn't use are hidden; the running server shows while playing. Relay data and the connecting client filter are set from code.
 - Added simulated network conditions through Unity Transport's simulator: latency, jitter, loss and duplication on each peer's sends. Conditions set before starting can be changed or cleared mid-session. Conditions first set mid-session apply from the next start. Out of order delivery and the seed aren't supported and log a warning.
