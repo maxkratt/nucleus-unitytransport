@@ -16,7 +16,9 @@
     "precompiledReferences": [
         "nunit.framework.dll",
         "Nucleus.dll",
-        "CodeBoost.dll"
+        "CodeBoost.dll",
+        "Newfarm.Client.dll",
+        "Newfarm.Server.dll"
     ],
     "autoReferenced": false,
     "defineConstraints": [

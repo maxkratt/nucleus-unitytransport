@@ -82,6 +82,21 @@ namespace Nucleus.Integrations.UnityTransport
             }
         }
         /// <summary>
+        /// The join code of the host's Relay allocation in <see cref="RelayServerData"/>, which host migration hands to other peers.
+        /// </summary>
+        /// <remarks>Needed only by a Relay host with a <see cref="UnityTransportHostMigration"/> beside this component. Accepted at any time and read when its session opens.</remarks>
+        public string RelayJoinCode
+        {
+            get => _relayJoinCode;
+            set
+            {
+                _relayJoinCode = value;
+
+                if (_unityTransportSockets is not null)
+                    _unityTransportSockets.RelayJoinCode = value;
+            }
+        }
+        /// <summary>
         /// An optional gate every client asking to connect passes before the engine sees it, or <see langword="null"/> to accept anyone while the server has room.
         /// </summary>
         /// <remarks>Accepted at any time and applied at once.</remarks>
@@ -181,6 +196,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         private RelayServerData? _relayServerData;
         /// <summary>
+        /// The Relay join code set from code, or <see langword="null"/> for none.
+        /// </summary>
+        private string _relayJoinCode;
+        /// <summary>
         /// The client gate set from code, or <see langword="null"/> for none.
         /// </summary>
         private UnityTransportSockets.ConnectingClientFilterHandler _connectingClientFilter;
@@ -197,6 +216,7 @@ namespace Nucleus.Integrations.UnityTransport
             _unityTransportSockets.Addressing = _addressing;
             _unityTransportSockets.ServerAddress = _serverAddress;
             _unityTransportSockets.RelayServerData = _relayServerData;
+            _unityTransportSockets.RelayJoinCode = _relayJoinCode;
             _unityTransportSockets.ConnectingClientFilter = _connectingClientFilter;
             _unityTransportSockets.SetPort(_port);
             _unityTransportSockets.SetBindAddress(_bindAddress);

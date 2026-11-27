@@ -2,7 +2,7 @@
 
 ## NucleusUnityTransport component (Unity, `Nucleus.Integrations.UnityTransport`)
 
-Values are copied into the engine `UnityTransportSockets` when it is added. The `Addressing`, `ServerAddress`, `BindAddress` and `RelayServerData` script properties also write through to that engine transport once it exists, applied at the next start; `ConnectingClientFilter` applies at once. Settings changed in the inspector while playing are discarded.
+Values are copied into the engine `UnityTransportSockets` when it is added. The `Addressing`, `ServerAddress`, `BindAddress`, `RelayServerData` and `RelayJoinCode` script properties also write through to that engine transport once it exists, applied at the next start; `ConnectingClientFilter` applies at once. Settings changed in the inspector while playing are discarded.
 
 | Serialized field | Default | Engine target |
 |---|---|---|
@@ -19,7 +19,7 @@ Values are copied into the engine `UnityTransportSockets` when it is added. The 
 | `_serverCommonName` | empty | `UnityTransportSockets.ServerCommonName`; set, the client is secure. On WebGL it is the `wss` host, and only the port is taken from `ServerAddress`. Ignored under `Relay` |
 | `_caCertificatePem` | empty (platform trust store) | `UnityTransportSockets.CaCertificatePem`; ignored on WebGL and under `Relay` |
 
-Set from code only, since they cannot be serialized: `RelayServerData` (`RelayServerData?`, the host's allocation data on a host, the join data on a client) and `ConnectingClientFilter`.
+Set from code only, since they cannot be serialized: `RelayServerData` (`RelayServerData?`, the host's allocation data on a host, the join data on a client), `RelayJoinCode` (the host's join code, needed only with host migration under Relay) and `ConnectingClientFilter`.
 
 ## UnityTransportSockets (engine)
 
@@ -29,9 +29,23 @@ Engine-only members:
 - `RefusedUnreliableSendCount`: unreliable sends Unity Transport refused since the transport was added, each dropped.
 - `LargestReliablePacketBytes`, `LargestUnreliablePacketBytes`: the largest packet the engine has handed the transport on each channel.
 - `UnsetMaximumClientPacketBytes` (`0`).
+- `RelayJoinCode`: the join code a Relay host hands the session directory.
+- `IsLastConnectRefused`: true when the server closed the client's last link before admitting it (filter, full, denied or stopped). Cleared at each client start.
 - `DatagramOverheadBytes` is `1`, the header byte on every reliable piece that says whether another follows. `Configuration.MaximumTransmissionUnit` is set at each driver creation from `MaxMessageSize` (1400) less the reliable pipeline's header for the chosen protocol and security, so the component offers no setting for it.
 
 Pipelines: reliable is `ReliableSequencedPipelineStage` with a window of 128 (both peers must match, so it is fixed); unreliable is `NetworkPipeline.Null`, since Nucleus orders state by tick itself.
+
+## UnityTransportHostMigration component (Nucleus Pro)
+
+Requires `NucleusUnityTransport` on the same GameObject; derives from Nucleus's `NetworkHostMigration`, so **Directory Address** (`newfarm.nucleus-networking.com`) and **Directory Port** (`47778`) come from there, read when the transport is added.
+
+| Member | Default | Meaning |
+|---|---|---|
+| `_hostedAddress` / `HostedAddress` | empty | The address other peers reach this peer at when it hosts over UDP or WebSocket. Empty uses the bind address, then this machine's first IPv4 address. The port is added unless it names one. At most 64 characters with the port. Ignored under Relay |
+| `RelayAllocator` (code only) | `null` | `Task<UnityTransportRelayAllocation?> ()`: creates the allocation a peer taking over under Relay hosts on; `null` result or an exception fails the promotion |
+| `RelayJoiner` (code only) | `null` | `Task<RelayServerData?> (string joinCode)`: join data for the new host; `null` means the join code leads nowhere (`CredentialUnreachable`), an exception is this peer's own failure |
+
+`UnityTransportSessionHost` is the `ISessionHost` behind it, usable without the component. Adapter tags: `unity-transport-address` and `unity-transport-relay`. A join succeeds once the server admits the client, not when the link opens; the join's budget is lent to the connecting timeout and restored.
 
 ## Launch arguments
 

@@ -31,9 +31,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 {
     /// <summary>
     /// Play mode coverage of <see cref="UnityTransportSockets"/> over UDP, WebSocket, secure links and Relay on the loopback: a server and
-    /// remote clients in this process, each on its own driver.
+    /// remote clients in this process, each on its own driver, and host migration against a directory run in the editor.
     /// </summary>
-    public class UnityTransportPlayTests
+    public partial class UnityTransportPlayTests
     {
         /// <summary>
         /// The longest any wait runs before it gives up, in seconds.
@@ -234,6 +234,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _watchedServerSockets = null;
 
             yield return null;
+
+            // Stopped once the peers are gone, so a host migration peer hands its session on to a directory that still answers.
+            StopDirectory();
         }
 
         /// <summary>
@@ -1969,15 +1972,16 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// Waits for a transport Task, rethrowing its fault.
         /// </summary>
         /// <param name="task">The Task.</param>
+        /// <param name="seconds">The longest the wait runs, in seconds.</param>
         /// <returns>The coroutine driving the wait.</returns>
-        private static IEnumerator WaitForTask(Task task)
+        private static IEnumerator WaitForTask(Task task, float seconds = MaximumWaitSeconds)
         {
-            yield return WaitUntil(() => task.IsCompleted);
+            yield return WaitUntil(() => task.IsCompleted, seconds);
 
             if (task.IsFaulted)
                 throw task.Exception;
             if (!task.IsCompleted)
-                throw new TimeoutException($"A transport Task did not complete within {MaximumWaitSeconds} s.");
+                throw new TimeoutException($"A transport Task did not complete within {seconds} s.");
         }
 
         /// <summary>
@@ -1994,13 +1998,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Waits a frame at a time until a condition holds or <see cref="MaximumWaitSeconds"/> passes.
+        /// Waits a frame at a time until a condition holds or a time passes.
         /// </summary>
         /// <param name="condition">The condition.</param>
+        /// <param name="seconds">The longest the wait runs, in seconds.</param>
         /// <returns>The coroutine driving the wait.</returns>
-        private static IEnumerator WaitUntil(Func<bool> condition)
+        private static IEnumerator WaitUntil(Func<bool> condition, float seconds = MaximumWaitSeconds)
         {
-            float deadlineSeconds = Time.realtimeSinceStartup + MaximumWaitSeconds;
+            float deadlineSeconds = Time.realtimeSinceStartup + seconds;
 
             while (!condition() && Time.realtimeSinceStartup < deadlineSeconds)
                 yield return null;

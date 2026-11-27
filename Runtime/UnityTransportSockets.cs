@@ -67,6 +67,14 @@ namespace Nucleus.Integrations.UnityTransport
         /// </remarks>
         public RelayServerData? RelayServerData;
         /// <summary>
+        /// The join code of the host's Relay allocation in <see cref="RelayServerData"/>, which host migration hands to other peers.
+        /// </summary>
+        /// <remarks>
+        /// Needed only by a Relay server that opens a migratable session, and set with <see cref="RelayServerData"/> by the game that
+        /// created the allocation. A peer that takes the session over sets both itself from the allocation the game creates for it.
+        /// </remarks>
+        public string RelayJoinCode;
+        /// <summary>
         /// The server's certificate chain in PEM format, which with <see cref="ServerPrivateKeyPem"/> makes the server secure.
         /// </summary>
         /// <remarks>Secure means DTLS on UDP and TLS on WebSocket. Clients are not authenticated. Read at the next server start.</remarks>
@@ -125,6 +133,12 @@ namespace Nucleus.Integrations.UnityTransport
         /// The largest unreliable packet the engine has handed this transport since it was added, in bytes.
         /// </summary>
         public int LargestUnreliablePacketBytes { get; private set; }
+        /// <summary>
+        /// True when the client's last link was closed by the server before the server admitted it: refused by the filter, full, denied or
+        /// stopped.
+        /// </summary>
+        /// <remarks>Cleared at each client start. Host migration reads it to tell a host that will not have this peer from one that never answered.</remarks>
+        public bool IsLastConnectRefused { get; internal set; }
         /// <summary>
         /// The launch-argument flag which sets <see cref="ServerAddress"/>.
         /// </summary>

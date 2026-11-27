@@ -3,7 +3,7 @@
   "displayName": "Nucleus Unity Transport",
   "version": "0.5.0",
   "unity": "6000.5",
-  "description": "Unity Transport transport for the Nucleus netcode engine: UDP, WebSocket for WebGL clients, and Unity Relay. Requires Nucleus 0.5.0 or later in Assets/Nucleus.",
+  "description": "Unity Transport transport for the Nucleus netcode engine: UDP, WebSocket for WebGL clients, and Unity Relay. Host migration through a Newfarm directory. Requires Nucleus 0.6.0 or later in Assets/Nucleus.",
   "license": "MIT",
   "samples": [
     {

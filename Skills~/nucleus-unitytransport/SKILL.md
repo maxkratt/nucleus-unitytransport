@@ -1,6 +1,6 @@
 ---
 name: nucleus-unitytransport
-description: Covers the Nucleus transport built on Unity Transport (com.unity.transport, built into Unity 6.5 and later). Explains UnityTransportSockets and the Unity NucleusUnityTransport component, addressing (Udp, WebSocket for WebGL clients, UdpAndWebSocket for both on one server, Relay), ServerAddress, Port and BindAddress, hosting and joining from a WebGL build, Unity Relay through RelayServerData (CreateAllocationAsync, GetJoinCodeAsync, JoinAllocationAsync, ToRelayServerData with dtls or wss) with the game owning Unity Services and sign-in, DTLS and TLS with ServerCertificatePem, ServerPrivateKeyPem, ServerCommonName and CaCertificatePem, ConnectingClientFilter, kick reasons without linger, close reasons in the log, reliable splitting and the send queue, MaximumClientPacketBytes, simulated network conditions on Unity Transport's simulator, the -addressing launch argument, and the Quick Start and Relay samples. Load it when a project uses Unity Transport or Unity Relay with Nucleus, when code touches any of these names, when a WebGL client cannot connect, or when someone asks how to join by IP, by join code or from a browser with Nucleus.
+description: Covers the Nucleus transport built on Unity Transport (com.unity.transport, built into Unity 6.5 and later). Explains UnityTransportSockets and the Unity NucleusUnityTransport component, addressing (Udp, WebSocket for WebGL clients, UdpAndWebSocket for both on one server, Relay), ServerAddress, Port and BindAddress, hosting and joining from a WebGL build, Unity Relay through RelayServerData (CreateAllocationAsync, GetJoinCodeAsync, JoinAllocationAsync, ToRelayServerData with dtls or wss) with the game owning Unity Services and sign-in, DTLS and TLS with ServerCertificatePem, ServerPrivateKeyPem, ServerCommonName and CaCertificatePem, ConnectingClientFilter, kick reasons without linger, close reasons in the log, reliable splitting and the send queue, MaximumClientPacketBytes, simulated network conditions on Unity Transport's simulator, the -addressing launch argument, host migration through UnityTransportHostMigration (HostedAddress, RelayJoinCode, RelayAllocator, RelayJoiner, UnityTransportSessionHost, UnityTransportRelayAllocation), and the Quick Start and Relay samples. Load it when a project uses Unity Transport or Unity Relay with Nucleus, when code touches any of these names, when a WebGL client cannot connect, or when someone asks how to join by IP, by join code or from a browser with Nucleus.
 ---
 
 # Nucleus over Unity Transport
@@ -9,7 +9,7 @@ The general connection model (transports, Connection lifetime, events, authentic
 
 ## Setup
 
-- Unity 6.5 or later, where `com.unity.transport` is built in, and Nucleus 0.5.0 or later in `Assets/Nucleus`. Without `com.unity.transport` the package compiles to nothing (`NUCLEUS_UNITY_TRANSPORT` comes from the asmdef's `versionDefines`).
+- Unity 6.5 or later, where `com.unity.transport` is built in, and Nucleus 0.6.0 or later in `Assets/Nucleus`. Without `com.unity.transport` the package compiles to nothing (`NUCLEUS_UNITY_TRANSPORT` comes from the asmdef's `versionDefines`).
 - Put `NucleusUnityTransport` on the `UnityCoreManager` GameObject. `UnityTransportManager` adds it in place of the default `SynapseTransport`.
 - The transport owns and disposes its own `NetworkDriver`. It never creates Unity Services, signs in or allocates Relay: the game does, and hands over `RelayServerData`.
 
@@ -41,6 +41,14 @@ The game signs in and allocates, usually through Multiplayer Services (`com.unit
 - `Relay` without `RelayServerData` refuses to start. A server whose allocation becomes invalid stops with a logged reason. The inspector shows "Allocation established" once the Relay answers.
 - Under Relay a client's `Connection.RemoteAddress` on the server is the Relay server's, so `ConnectingClientFilter` cannot tell clients apart.
 - The Relay sample (`RelayPanel`, `Scenes/UnityTransportRelay.unity`) shows sign-in, host, copy join code and join, over DTLS or WSS. The project must be linked to a Unity Cloud project with Relay enabled.
+
+## Host migration (Nucleus Pro)
+
+- Add `UnityTransportHostMigration` beside `NucleusUnityTransport`; its presence turns host migration on through a Newfarm directory (public `newfarm.nucleus-networking.com:47778` by default). Start and join as usual: a running server opens a session, and each admitted client learns its `SessionId`. The API on the component (`Migration`, `SessionId`, `StartHostingSessionAsync`, `JoinSessionAsync`, `TrySurrenderHostingSession`) comes from Nucleus's `NetworkHostMigration`; see the Nucleus skills for the session model.
+- Over UDP or WebSocket the host publishes `HostedAddress` (empty: bind address, then this machine's first IPv4, which reaches only the LAN) plus `Port`. Every peer that may be promoted needs an address the others can reach.
+- Under Relay the host publishes its join code: the first host sets `NucleusUnityTransport.RelayJoinCode` beside `RelayServerData`. The game sets `RelayAllocator` (returns `new UnityTransportRelayAllocation(allocation.ToRelayServerData("dtls"), joinCode)`) and `RelayJoiner` (returns `joinAllocation.ToRelayServerData("dtls")`, or `null` on `RelayExceptionReason.JoinCodeNotFound`). Both run on the main thread. Without them a Relay peer cannot be promoted or follow the session.
+- A refused join (filter, full server, `DenyClient`) reports `CredentialUnreachable`; one nothing answers is `LocalFailure`. Unity Transport opens the link before the server refuses, so a join counts only once the client is admitted.
+- No host migration in a WebGL player: the directory speaks plain UDP.
 
 ## Security
 

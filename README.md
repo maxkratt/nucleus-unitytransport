@@ -5,7 +5,7 @@ A Unity Transport transport for the Nucleus netcode engine, built on `com.unity.
 ## Requirements
 
 - Unity 6.5 (6000.5) or later. Unity Transport is built in, so there is nothing else to install for UDP, WebSocket and security.
-- Nucleus 0.5.0 or later, in `Assets/Nucleus`.
+- Nucleus 0.6.0 or later, in `Assets/Nucleus`.
 - For Relay only: the game signs in and allocates, usually through the Multiplayer Services package (`com.unity.services.multiplayer`), and the project is linked to a Unity Cloud project with Relay enabled. The transport itself never calls Unity Services.
 
 ## Install
@@ -51,7 +51,7 @@ nucleusUnityTransport.RelayServerData = joinAllocation.ToRelayServerData("dtls")
 await unityTransportManager.StartClientAsync();
 ```
 
-Use `"wss"` in place of `"dtls"` for a browser build. The Relay data decides the address, the port, the protocol and the security, so the inspector's address and certificate settings are ignored. An allocation counts only the players who join, so ask for one fewer than the session's size. The Relay sample shows the whole flow.
+Use `"wss"` in place of `"dtls"` for a browser build. With host migration on, the host also sets `nucleusUnityTransport.RelayJoinCode = joinCode`, which is what it hands to the session directory; see **Host migration** below. The Relay data decides the address, the port, the protocol and the security, so the inspector's address and certificate settings are ignored. An allocation counts only the players who join, so ask for one fewer than the session's size. The Relay sample shows the whole flow.
 
 ## NucleusUnityTransport
 
@@ -124,6 +124,51 @@ The network conditions on `UnityTransportManager` (or `SetNetworkConditions` fro
 - Reliable messages of any size arrive: larger ones are split and joined again, and what Unity Transport has no room for waits in a queue rather than failing. A link with more than 64 MiB waiting is closed. Send bulk state in chunks of 1 MiB or less, because the engine itself allocates heavily for one very large message.
 - A kick sends its reason, then closes the link right after the frame's sends. Unity Transport has no linger, so under heavy packet loss the reason can be lost.
 - The MTU is set from the chosen protocol and its security: 1,366 bytes of payload over UDP, a little less over WebSocket, DTLS or TLS.
+
+## Host migration (Nucleus Pro)
+
+With host migration on, a session outlives whoever is hosting it. When the host leaves or crashes, one of the remaining players takes over, the others reconnect to them, and play carries on with the world they already had.
+
+It needs Nucleus Pro and a [Newfarm](https://github.com/FirstGearGames/Newfarm) session directory that every player can reach over UDP. The public directory at `newfarm.nucleus-networking.com` is free to use and is the default. The code compiles with Nucleus Free too, but there no session is opened. A WebGL player cannot reach a directory, so it has no host migration.
+
+1. Add a **Unity Transport Host Migration** component beside the **Nucleus Unity Transport**. Having it there is what turns host migration on.
+2. Leave **Directory Address** and **Directory Port** at the public directory (`newfarm.nucleus-networking.com:47778`), or point them at your own.
+3. Start and join exactly as you would without it.
+
+Once the server is running it opens a session with the directory, and every player that joins is told which session it is in. A host that stops its server or quits hands the session on at once. If the server cannot open its session, `hostMigration.Migration.SessionOpenFailed` is raised with a `SessionOpenResult` saying why, the game carries on without host migration, and `await hostMigration.Migration.OpenSessionAsync()` tries again. `hostMigration.TrySurrenderHostingSession()` hands hosting to someone else on purpose. `Migration` also raises `Promoted`, `Rejoined` and `Abandoned`, and a player joining after a handover can call `hostMigration.JoinSessionAsync(sessionId)` with the `SessionId` read on any player already in it.
+
+Over UDP or WebSocket the host advertises **Hosted Address** and its port. Leave it empty to use the bind address, or this machine's own IPv4 address, which only reaches players on the same network; a host behind a router sets its public address with a forwarded port. Every player who might take over needs a reachable address.
+
+Under Relay the host advertises its join code, and the transport still never touches Unity Services, so the game supplies two callbacks:
+
+```csharp
+hostMigration.RelayAllocator = AllocateAsync;
+hostMigration.RelayJoiner = JoinAsync;
+
+private async Task<UnityTransportRelayAllocation?> AllocateAsync()
+{
+    Allocation allocation = await RelayService.Instance.CreateAllocationAsync(maximumPlayers - 1);
+    string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
+
+    return new UnityTransportRelayAllocation(allocation.ToRelayServerData("dtls"), joinCode);
+}
+
+private async Task<RelayServerData?> JoinAsync(string joinCode)
+{
+    try
+    {
+        JoinAllocation joinAllocation = await RelayService.Instance.JoinAllocationAsync(joinCode);
+
+        return joinAllocation.ToRelayServerData("dtls");
+    }
+    catch (RelayServiceException relayServiceException) when (relayServiceException.Reason is RelayExceptionReason.JoinCodeNotFound)
+    {
+        return null;
+    }
+}
+```
+
+They run on the main thread. Return `null` from the join callback when the join code leads to no allocation, which tells the directory the host is gone; an exception counts as this player's own failure. The first host sets `RelayJoinCode` beside `RelayServerData`, as in **Relay** above.
 
 ## Samples
 

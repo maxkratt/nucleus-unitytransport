@@ -253,7 +253,11 @@ namespace Nucleus.Integrations.UnityTransport
                         break;
                     case NetworkEvent.Type.Disconnect:
                     {
-                        UnityTransportSockets.LogClosed("The link to the server", (DisconnectReason)reader.ReadByte());
+                        DisconnectReason disconnectReason = (DisconnectReason)reader.ReadByte();
+                        UnityTransportSockets.LogClosed("The link to the server", disconnectReason);
+
+                        // Unity Transport opens the link before the server's filter or a full server closes it, so admission is what tells a refusal apart.
+                        _unityTransportSockets.IsLastConnectRefused = disconnectReason is DisconnectReason.ClosedByRemote && !Connection.IsAuthenticated;
 
                         // The driver has forgotten the connection already, so there is nothing to close.
                         _networkConnection = default;
@@ -299,6 +303,8 @@ namespace Nucleus.Integrations.UnityTransport
             serverSocket.RecycleConnectionUnlessListening();
 
             ClearCollection(IncomingPackets);
+
+            _unityTransportSockets.IsLastConnectRefused = false;
 
             string serverAddress = _unityTransportSockets.ServerAddress;
             bool isRelay = _unityTransportSockets.Addressing is UnityTransportAddressing.Relay;
