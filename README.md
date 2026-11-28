@@ -172,15 +172,16 @@ They run on the main thread. Return `null` from the join callback when the join 
 
 ## Samples
 
-Import them from the package's **Samples** tab in the Package Manager. Import **Shared** first: every other sample needs it. Quick Start and Relay each have a README with their scene and a two peer test.
+Import them from the package's **Samples** tab in the Package Manager. Import **Shared** first: every other sample needs it. Quick Start, Relay and Lobby Host Migration each have a README with their scene and how to test it.
 
 | Sample | What it shows |
 |---|---|
 | [Shared](Samples~/Shared/README.md) | The sample player (colour, name tag and WASD mover) and the sample skin. |
 | [Quick Start](Samples~/QuickStart/README.md) | Host, run a server or join by address over UDP, WebSocket or both, with steps for WebGL and `wss`. Needs the Input System package. |
 | [Relay](Samples~/Relay/README.md) | Sign in anonymously, host through Unity Relay, and join with a join code over DTLS or secure WebSocket. Needs the Input System and Multiplayer Services packages; without Multiplayer Services it compiles to nothing. |
+| [Lobby Host Migration](Samples~/LobbyHostMigration/README.md) | Keep a Relay session going when its host leaves, with Unity Lobby as the rendezvous instead of a Newfarm directory, which a WebGL build cannot reach. The handover is game code built on the engine's own adoption calls, and survivors keep their capsules. Needs Nucleus Pro, the Input System and Multiplayer Services packages. |
 
-The Quick Start and Relay samples spawn networked prefabs: after importing them, open **Tools > Nucleus** and press **Rebuild** beside Rebuild Network Prefab Collection on its Build tab.
+The Quick Start, Relay and Lobby Host Migration samples spawn networked prefabs: after importing them, open **Tools > Nucleus** and press **Rebuild** beside Rebuild Network Prefab Collection on its Build tab.
 
 ## Agent skill
 

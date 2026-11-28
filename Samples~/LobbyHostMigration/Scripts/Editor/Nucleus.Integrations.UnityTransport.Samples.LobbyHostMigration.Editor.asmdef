@@ -1,0 +1,28 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration.Editor",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration.Editor",
+    "references": [
+        "Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration",
+        "Nucleus.Integrations.Unity.Editor"
+    ],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.transport",
+            "expression": "",
+            "define": "NUCLEUS_UNITY_TRANSPORT"
+        },
+        {
+            "name": "com.unity.services.multiplayer",
+            "expression": "",
+            "define": "NUCLEUS_SAMPLES_MULTIPLAYER_SERVICES"
+        }
+    ],
+    "noEngineReferences": false
+}

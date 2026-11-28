@@ -1,5 +1,11 @@
 # Changelog
 
+## Nucleus Unity Transport 0.6.0
+Requires Nucleus 0.6.0.
+- Added host migration (Nucleus Pro). Put `UnityTransportHostMigration` next to `NucleusUnityTransport` and the session moves to a new host through a Newfarm directory when the old one leaves. Over UDP or WebSocket the host advertises its Hosted Address and port. Under Relay it advertises its join code (`NucleusUnityTransport.RelayJoinCode`), and the game provides `RelayAllocator` and `RelayJoiner`; the transport still never calls Unity Services. Not available on WebGL, since the directory is UDP only.
+- Added `UnityTransportSockets.IsLastConnectRefused`, true when the server closed the link before admitting the client.
+- Added the Lobby Host Migration sample: a Relay session that survives its host leaving, using Unity Lobby instead of Newfarm, so it isn't tied to UDP. Players keep their capsules. Needs Multiplayer Services and Nucleus Pro.
+
 ## Nucleus Unity Transport 0.5.0
 - Added the Shared sample: the sample player (name tag, colour, WASD mover) and the panel skin. The other samples depend on it.
 - Added the Quick Start sample: host, run a server or join by address over UDP, WebSocket or both. The README covers WebGL and secure WebSocket.
