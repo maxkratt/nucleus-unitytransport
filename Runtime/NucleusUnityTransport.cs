@@ -1,11 +1,13 @@
-#if NUCLEUS_UNITY_TRANSPORT
+using System;
 using System.Threading.Tasks;
 using Nucleus.Integrations.Unity.Managers.Transports;
 using Nucleus.Integrations.Unity.Transports;
 using Nucleus.Managers.Core;
 using Nucleus.Transports;
-using Unity.Networking.Transport.Relay;
 using UnityEngine;
+#if NUCLEUS_UNITY_TRANSPORT
+using Unity.Networking.Transport.Relay;
+#endif
 
 namespace Nucleus.Integrations.UnityTransport
 {
@@ -13,24 +15,30 @@ namespace Nucleus.Integrations.UnityTransport
     /// Inspector-configurable component for the <see cref="UnityTransportSockets"/> transport. Place it on the UnityCoreManager's GameObject;
     /// the <see cref="UnityTransportManager"/> adds it to the CoreManager with these settings applied.
     /// </summary>
-    /// <remarks>Unity Services, sign-in and Relay allocation belong to the game, never to this component, which is handed the result through <see cref="RelayServerData"/>.</remarks>
+    /// <remarks>
+    /// Unity Services, sign-in and Relay allocation belong to the game, never to this component, which is handed the result through <see cref="RelayServerData"/>.
+    /// What cannot be serialized is set from code: <see cref="RelayServerData"/>, <see cref="RelayJoinCode"/> and <see cref="ConnectingClientFilter"/>
+    /// here, and the bytes a client sends with its request to connect, <see cref="UnityTransportSockets.ConnectPayload"/>, on the transport
+    /// itself once it has been added.
+    /// </remarks>
     [DisallowMultipleComponent]
     [HelpURL("https://github.com/maxkratt/nucleus-unitytransport#nucleusunitytransport")]
     public class NucleusUnityTransport : NetworkTransport
     {
+#if NUCLEUS_UNITY_TRANSPORT
         /// <summary>
         /// The address and port a client connects to.
         /// </summary>
         /// <remarks>Accepted at any time and applied at the next client start. Ignored under <see cref="UnityTransportAddressing.Relay"/>.</remarks>
-        public string ServerAddress
+        public string RemoteAddress
         {
-            get => _serverAddress;
+            get => _remoteAddress;
             set
             {
-                _serverAddress = value;
+                _remoteAddress = value;
 
                 if (_unityTransportSockets is not null)
-                    _unityTransportSockets.ServerAddress = value;
+                    _unityTransportSockets.RemoteAddress = value;
             }
         }
         /// <summary>
@@ -64,6 +72,21 @@ namespace Nucleus.Integrations.UnityTransport
             }
         }
         /// <summary>
+        /// The URL path a WebSocket server accepts connections on and a WebSocket client dials.
+        /// </summary>
+        /// <remarks><see langword="null"/> or empty means <c>/</c>. Accepted at any time and applied at the next start. Ignored under <see cref="UnityTransportAddressing.Relay"/>.</remarks>
+        public string WebSocketPath
+        {
+            get => _webSocketPath;
+            set
+            {
+                _webSocketPath = value;
+
+                if (_unityTransportSockets is not null)
+                    _unityTransportSockets.WebSocketPath = value;
+            }
+        }
+        /// <summary>
         /// The Relay allocation used under <see cref="UnityTransportAddressing.Relay"/>: the host's data on a host, the join data on a client.
         /// </summary>
         /// <remarks>
@@ -84,7 +107,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// The join code of the host's Relay allocation in <see cref="RelayServerData"/>, which host migration hands to other peers.
         /// </summary>
-        /// <remarks>Needed only by a Relay host with a <see cref="UnityTransportHostMigration"/> beside this component. Accepted at any time and read when its session opens.</remarks>
+        /// <remarks>Needed only by a Relay host with a <see cref="UnityTransportHostMigration"/> beside this component. Accepted at any time and read when its session opens; a Relay server whose session could not open for want of it opens the session once it is set.</remarks>
         public string RelayJoinCode
         {
             get => _relayJoinCode;
@@ -99,7 +122,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// An optional gate every client asking to connect passes before the engine sees it, or <see langword="null"/> to accept anyone while the server has room.
         /// </summary>
-        /// <remarks>Accepted at any time and applied at once.</remarks>
+        /// <remarks>Accepted at any time and applied at once. The filter also reads the bytes a client set in <see cref="UnityTransportSockets.ConnectPayload"/>.</remarks>
         public UnityTransportSockets.ConnectingClientFilterHandler ConnectingClientFilter
         {
             get => _connectingClientFilter;
@@ -111,6 +134,11 @@ namespace Nucleus.Integrations.UnityTransport
                     _unityTransportSockets.ConnectingClientFilter = value;
             }
         }
+#endif
+        /// <summary>
+        /// The message logged, and thrown from a start, while Unity Transport is not available.
+        /// </summary>
+        public const string UnityTransportMissingText = "Unity Transport (com.unity.transport) is not available, so the Unity Transport transport is compiled out and cannot start. The package is built into Unity 6.5 and newer, so open this project in Unity 6.5 or newer.";
         /// <summary>
         /// The fewest connections the inspector lets a server accept.
         /// </summary>
@@ -127,13 +155,19 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         [SerializeField]
         [Tooltip("IP address or host name and port a client connects to, such as 203.0.113.7:7777 or [2001:db8::7]:7777. Without a port, the port below is used. Empty joins this peer's own server. Ignored while this peer runs a server; its client joins that server.")]
-        private string _serverAddress = string.Empty;
+        private string _remoteAddress = string.Empty;
         /// <summary>
         /// The port a server listens on and a client dials when its address has none.
         /// </summary>
         [SerializeField]
         [Tooltip("Port the server listens on, and clients dial when the address has none. A UDP and WebSocket server uses it for both.")]
         private ushort _port = 7777;
+        /// <summary>
+        /// The URL path a WebSocket server accepts connections on and a WebSocket client dials.
+        /// </summary>
+        [SerializeField]
+        [Tooltip("URL path a WebSocket server accepts connections on and a WebSocket client dials, such as /game. Empty means /. Both peers use the same path. Ignored under Relay.")]
+        private string _webSocketPath = "/";
         /// <summary>
         /// The local IPv4 or IPv6 address a server listens on.
         /// </summary>
@@ -166,7 +200,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <remarks><see cref="UnityTransportSockets.UnsetMaximumClientPacketBytes"/> uses the engine's limit.</remarks>
         [SerializeField]
         [Tooltip("Largest packet a client may send the server; a client that sends a larger one is disconnected. Zero uses the engine's own client limit, and sets none while that is disabled.")]
-        private uint _maximumClientPacketBytes = UnityTransportSockets.UnsetMaximumClientPacketBytes;
+        private uint _maximumClientPacketBytes;
         /// <summary>
         /// The server's certificate chain in PEM format.
         /// </summary>
@@ -191,6 +225,7 @@ namespace Nucleus.Integrations.UnityTransport
         [SerializeField]
         [Tooltip("Certificate authority a secure client trusts, in PEM format. Empty uses the platform's trust store. Ignored on WebGL and under Relay.")]
         private string _caCertificatePem = string.Empty;
+#if NUCLEUS_UNITY_TRANSPORT
         /// <summary>
         /// The Relay data set from code, or <see langword="null"/> for none.
         /// </summary>
@@ -214,7 +249,8 @@ namespace Nucleus.Integrations.UnityTransport
             _unityTransportSockets = (UnityTransportSockets)await coreManager.TransportManager.AddTransportAsync<UnityTransportSockets>();
 
             _unityTransportSockets.Addressing = _addressing;
-            _unityTransportSockets.ServerAddress = _serverAddress;
+            _unityTransportSockets.RemoteAddress = _remoteAddress;
+            _unityTransportSockets.WebSocketPath = _webSocketPath;
             _unityTransportSockets.RelayServerData = _relayServerData;
             _unityTransportSockets.RelayJoinCode = _relayJoinCode;
             _unityTransportSockets.ConnectingClientFilter = _connectingClientFilter;
@@ -231,6 +267,10 @@ namespace Nucleus.Integrations.UnityTransport
 
             return _unityTransportSockets;
         }
+#else
+        /// <inheritdoc/>
+        /// <remarks>Unity Transport is not available here, so there is no transport to add; the transport manager logs the refusal and skips it.</remarks>
+        public override Task<Transport> AddToAsync(CoreManager coreManager) => throw new InvalidOperationException(UnityTransportMissingText);
+#endif
     }
 }
-#endif

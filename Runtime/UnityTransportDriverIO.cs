@@ -33,18 +33,26 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="pipeline">The pipeline to send on.</param>
         /// <param name="networkConnection">The connection to send to.</param>
         /// <param name="payload">The bytes to send, copied into the driver's buffer.</param>
+        /// <param name="statusCode"><see cref="StatusCode.Success"/> when the driver took the payload; otherwise why it refused it.</param>
         /// <returns><see langword="true"/> when the driver took the payload.</returns>
         /// <remarks>A payload longer than the driver carries is refused by the end of the send, which aborts it.</remarks>
-        internal static bool TrySendUnreliable(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection, ArraySegment<byte> payload)
+        internal static bool TrySendUnreliable(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection, ArraySegment<byte> payload, out StatusCode statusCode)
         {
-            int statusCode = driver.BeginSend(pipeline, networkConnection, out DataStreamWriter writer, payload.Count);
+            int beginStatus = driver.BeginSend(pipeline, networkConnection, out DataStreamWriter writer, payload.Count);
 
-            if (statusCode != (int)StatusCode.Success)
+            if (beginStatus != (int)StatusCode.Success)
+            {
+                statusCode = (StatusCode)beginStatus;
+
                 return false;
+            }
 
             writer.WriteBytes(new Span<byte>(payload.Array, payload.Offset, payload.Count));
 
-            return driver.EndSend(writer) >= 0;
+            int endStatus = driver.EndSend(writer);
+            statusCode = endStatus >= 0 ? StatusCode.Success : (StatusCode)endStatus;
+
+            return endStatus >= 0;
         }
 
         /// <summary>
@@ -154,6 +162,19 @@ namespace Nucleus.Integrations.UnityTransport
             reader.ReadBytes(new Span<byte>(payload, 0, payloadBytes));
 
             return new(payload, 0, payloadBytes);
+        }
+
+        /// <summary>
+        /// Turns an address as Unity Transport prints it into the usual text of an IP address, so it parses with <see cref="System.Net.IPAddress.Parse(string)"/>.
+        /// </summary>
+        /// <param name="addressText">An address as <c>ToFixedStringNoPort</c> prints it, such as <c>203.0.113.7</c> or <c>[0000:0000:0000:0000:0000:0000:0000:0001]</c>.</param>
+        /// <returns>The address without brackets or leading zeros, such as <c>::1</c>, or <paramref name="addressText"/> unchanged when it is not an IP address.</returns>
+        internal static string GetBareAddress(string addressText)
+        {
+            if (addressText.Length > 1 && addressText[0] == '[' && addressText[^1] == ']')
+                addressText = addressText.Substring(1, addressText.Length - 2);
+
+            return System.Net.IPAddress.TryParse(addressText, out System.Net.IPAddress ipAddress) ? ipAddress.ToString() : addressText;
         }
 
         /// <summary>

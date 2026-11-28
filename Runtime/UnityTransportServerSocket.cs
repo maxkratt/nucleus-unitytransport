@@ -86,6 +86,11 @@ namespace Nucleus.Integrations.UnityTransport
         /// </remarks>
         private readonly List<NetworkConnection> _departedNetworkConnections = new();
         /// <summary>
+        /// Why each departed client's link closed, for the clients the other end or a timeout closed.
+        /// </summary>
+        /// <remarks>A client this peer closed has no entry, so the game is given no reason for it.</remarks>
+        private readonly Dictionary<NetworkConnection, string> _departureReasonsByNetworkConnection = new();
+        /// <summary>
         /// The reliable packets waiting for room in the driver, by client.
         /// </summary>
         private readonly UnityTransportSendQueue _sendQueue = new();
@@ -181,6 +186,30 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
+        /// Reads Unity Transport's live status of the link carrying a remote client.
+        /// </summary>
+        /// <param name="connection">The remote client.</param>
+        /// <param name="linkStatus">The status, when the client has a connected link to read.</param>
+        /// <returns><see langword="true"/> when the client rides a connected driver link; this peer's own client has none.</returns>
+        internal bool TryGetLinkStatus(Connection connection, out UnityTransportLinkStatus linkStatus)
+        {
+            linkStatus = default;
+
+            if (!IsListening || !_networkConnectionsByConnection.TryGetValue(connection, out NetworkConnection networkConnection) || !networkConnection.IsCreated || _departedNetworkConnections.Contains(networkConnection))
+                return false;
+
+            // A copy shares the driver's native state, so a read through it is the driver's own.
+            NetworkDriver driver = _driver.GetDriverForConnection(networkConnection);
+
+            if (driver.GetConnectionState(networkConnection) is not NetworkConnection.State.Connected)
+                return false;
+
+            linkStatus = new(driver.GetConnectionStatistics(networkConnection), _sendQueue.GetQueuedBytes(networkConnection));
+
+            return true;
+        }
+
+        /// <summary>
         /// Gives every listening driver new simulator parameters.
         /// </summary>
         /// <param name="networkSimulatorParameter">The parameters to apply.</param>
@@ -242,26 +271,31 @@ namespace Nucleus.Integrations.UnityTransport
 
             if (outgoingPacket.Channel is Channel.Reliable)
             {
-                if (_sendQueue.TrySendReliable(ref driver, _reliablePipeline, networkConnection, outgoingPacket.Payload, _unityTransportSockets.MaximumQueuedReliableBytes))
+                if (_sendQueue.TrySendReliable(ref driver, _reliablePipeline, networkConnection, outgoingPacket.Payload, _unityTransportSockets.MaximumQueuedReliableBytes, out StatusCode reliableStatusCode))
                 {
                     Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
                 }
                 else
                 {
-                    CloseLink(networkConnection);
                     Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
+
+                    // The handlers see the Connection still connected. One of them may stop the server or drop this client, so the close waits on both.
+                    _unityTransportSockets.NotifySendFailed(Invoker.Server, outgoingPacket.Receiver, Channel.Reliable, reliableStatusCode);
+
+                    if (IsListening && _connectionsByNetworkConnection.ContainsKey(networkConnection))
+                        CloseLink(networkConnection);
                 }
 
                 return;
             }
 
-            if (UnityTransportDriverIO.TrySendUnreliable(ref driver, _unreliablePipeline, networkConnection, outgoingPacket.Payload))
+            if (UnityTransportDriverIO.TrySendUnreliable(ref driver, _unreliablePipeline, networkConnection, outgoingPacket.Payload, out StatusCode unreliableStatusCode))
             {
                 Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
             }
             else
             {
-                _unityTransportSockets.RefusedUnreliableSendCount++;
+                _unityTransportSockets.NotifySendFailed(Invoker.Server, outgoingPacket.Receiver, Channel.Unreliable, unreliableStatusCode);
                 Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
             }
         }
@@ -301,8 +335,8 @@ namespace Nucleus.Integrations.UnityTransport
             NetworkConnection acceptedNetworkConnection;
 
             // Admitting a client runs its authentication, which can stop the server and dispose the driver.
-            while (IsListening && (acceptedNetworkConnection = _driver.Accept()).IsCreated)
-                AcceptOrRefuse(acceptedNetworkConnection);
+            while (IsListening && (acceptedNetworkConnection = _driver.Accept(out NativeArray<byte> acceptedConnectPayload)).IsCreated)
+                AcceptOrRefuse(acceptedNetworkConnection, acceptedConnectPayload.IsCreated ? acceptedConnectPayload.AsReadOnlySpan() : default);
 
             NetworkEvent.Type eventType;
             uint maximumClientPacketBytes = _unityTransportSockets.GetMaximumClientPacketBytes();
@@ -351,6 +385,11 @@ namespace Nucleus.Integrations.UnityTransport
                             {
                                 UnityTransportSockets.LogClosed("A client", disconnectReason);
                                 _departedNetworkConnections.Add(networkConnection);
+
+                                string closeText = UnityTransportSockets.GetCloseText(disconnectReason);
+
+                                if (closeText is not null)
+                                    _departureReasonsByNetworkConnection[networkConnection] = closeText;
                             }
                         }
                         else
@@ -369,10 +408,24 @@ namespace Nucleus.Integrations.UnityTransport
             // Drained after the events, so a client whose disconnect was waiting is discarded first. Taken from the end, because a close removes its entry.
             for (int i = _sendQueue.PendingNetworkConnections.Count - 1; i >= 0; i--)
             {
+                // A SendFailed handler can stop the server or drop other clients, which shortens the list.
+                if (!IsListening)
+                    return;
+
+                if (i >= _sendQueue.PendingNetworkConnections.Count)
+                    continue;
+
                 NetworkConnection pendingNetworkConnection = _sendQueue.PendingNetworkConnections[i];
                 NetworkDriver driver = _driver.GetDriverForConnection(pendingNetworkConnection);
 
-                if (!_sendQueue.TryDrain(ref driver, _reliablePipeline, pendingNetworkConnection))
+                if (_sendQueue.TryDrain(ref driver, _reliablePipeline, pendingNetworkConnection, out StatusCode drainStatusCode))
+                    continue;
+
+                // The handlers see the Connection still connected, and may stop the server or drop this client, so the close waits on both.
+                if (_connectionsByNetworkConnection.TryGetValue(pendingNetworkConnection, out Connection drainedConnection))
+                    _unityTransportSockets.NotifySendFailed(Invoker.Server, drainedConnection, Channel.Reliable, drainStatusCode);
+
+                if (IsListening && _connectionsByNetworkConnection.ContainsKey(pendingNetworkConnection))
                     CloseLink(pendingNetworkConnection);
             }
         }
@@ -411,6 +464,9 @@ namespace Nucleus.Integrations.UnityTransport
 
                 return FailStart();
             }
+
+            if (!_unityTransportSockets.IsWebSocketPathValid(addressing is UnityTransportAddressing.WebSocket or UnityTransportAddressing.UdpAndWebSocket))
+                return FailStart();
 
             NetworkEndpoint bindEndpoint = NetworkEndpoint.AnyIpv4;
 
@@ -485,6 +541,7 @@ namespace Nucleus.Integrations.UnityTransport
 
             _driver.AddDriver(driver);
             _isDriverSimulated = _unityTransportSockets.IsSimulatingNetworkConditions;
+            _sendQueue.SetSendQueueCapacity(_unityTransportSockets.GetQueueCapacity(isServer: true));
 
             _reliablePipeline = reliablePipeline;
             _unreliablePipeline = unreliablePipeline;
@@ -530,7 +587,7 @@ namespace Nucleus.Integrations.UnityTransport
                 return true;
 
             Logger<UnityTransportServerSocket>.LogError("The Relay allocation is invalid, because it was refused or timed out, so the server stopped.");
-            Stop();
+            Stop(UnityTransportSockets.RelayAllocationInvalidText);
 
             return false;
         }
@@ -538,8 +595,9 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// Drops every client, disposes the driver, and walks the server's state down.
         /// </summary>
+        /// <param name="disconnectReason">Why the server stopped, given to the game, or <see langword="null"/> when this peer asked for it.</param>
         /// <returns>The result of the stop.</returns>
-        private ConnectionStateChangeResult Stop()
+        private ConnectionStateChangeResult Stop(string disconnectReason = null)
         {
             if (!IsListening)
                 return ConnectionStateChangeResult.AlreadyInState;
@@ -557,7 +615,7 @@ namespace Nucleus.Integrations.UnityTransport
             _driver.ScheduleUpdate().Complete();
             ReleaseDriver();
 
-            UnityTransportSockets.ChangeLocalStateToDisconnected(TransportManager, Invoker.Server, Connection);
+            UnityTransportSockets.ChangeLocalStateToDisconnected(TransportManager, Invoker.Server, Connection, disconnectReason);
 
             return ConnectionStateChangeResult.Success;
         }
@@ -579,6 +637,8 @@ namespace Nucleus.Integrations.UnityTransport
             _connectionsByNetworkConnection.Remove(networkConnection);
 
             bool isDeparted = _departedNetworkConnections.Remove(networkConnection);
+
+            _departureReasonsByNetworkConnection.Remove(networkConnection, out string departureReason);
 
             if (!networkConnection.IsCreated)
             {
@@ -602,18 +662,19 @@ namespace Nucleus.Integrations.UnityTransport
             _sendQueue.Discard(networkConnection);
             UnityTransportDriverIO.DiscardSplitPacket(_splitPackets, networkConnection);
 
-            return NotifyRemoteDisconnected(connection, connection.IdBySocket);
+            return NotifyRemoteDisconnected(connection, connection.IdBySocket, departureReason);
         }
 
         /// <summary>
         /// Accepts a client the driver accepted, unless the server is full or <see cref="UnityTransportSockets.ConnectingClientFilter"/> refuses it.
         /// </summary>
         /// <param name="networkConnection">The driver connection the client arrived on.</param>
+        /// <param name="connectPayload">The bytes the client sent with its request to connect, or an empty span when it sent none.</param>
         /// <remarks>A refused client is closed without a reason, because a Unity Transport disconnect carries none.</remarks>
-        private void AcceptOrRefuse(NetworkConnection networkConnection)
+        private void AcceptOrRefuse(NetworkConnection networkConnection, ReadOnlySpan<byte> connectPayload)
         {
             uint maximumConnections = _unityTransportSockets.ServerConfiguration.MaximumConnections;
-            string remoteAddress = _driver.GetRemoteEndpoint(networkConnection).ToString();
+            string remoteAddress = UnityTransportDriverIO.GetBareAddress(_driver.GetRemoteEndpoint(networkConnection).ToFixedStringNoPort().ToString());
 
             if (maximumConnections is not ServerConfiguration.UnsetMaximumConnections && _networkConnectionsByConnection.Count >= maximumConnections)
             {
@@ -625,7 +686,7 @@ namespace Nucleus.Integrations.UnityTransport
 
             UnityTransportSockets.ConnectingClientFilterHandler connectingClientFilter = _unityTransportSockets.ConnectingClientFilter;
 
-            if (connectingClientFilter is not null && !connectingClientFilter(remoteAddress))
+            if (connectingClientFilter is not null && !connectingClientFilter(remoteAddress, connectPayload))
             {
                 Logger<UnityTransportServerSocket>.LogInformation($"Client [{remoteAddress}] was refused by the connecting-client filter.");
                 _driver.Disconnect(networkConnection);
@@ -723,14 +784,15 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         /// <param name="connection">The departed client.</param>
         /// <param name="idBySocket">The id the client was admitted with, read before the engine may recycle the Connection.</param>
+        /// <param name="disconnectReason">Why the link closed, given to the game, or <see langword="null"/> when this peer closed it.</param>
         /// <returns>The result of the state change.</returns>
         /// <remarks>
         /// The engine refuses a client that was never registered or has already left, so no id goes back twice. A departure handler can
         /// shut the transport down, which returns this socket and its id pool, so the id goes back only while the socket is still in use.
         /// </remarks>
-        private ConnectionStateChangeResult NotifyRemoteDisconnected(Connection connection, uint idBySocket)
+        private ConnectionStateChangeResult NotifyRemoteDisconnected(Connection connection, uint idBySocket, string disconnectReason = null)
         {
-            ConnectionStateChangeResult connectionStateChangeResult = SetRemoteConnectionStateAsDisconnected(connection);
+            ConnectionStateChangeResult connectionStateChangeResult = SetRemoteConnectionStateAsDisconnected(connection, disconnectReason);
 
             if (connectionStateChangeResult is ConnectionStateChangeResult.Success && TransportManager is not null)
                 _idBySocketPool.ReturnUnsafe(idBySocket);
@@ -767,7 +829,9 @@ namespace Nucleus.Integrations.UnityTransport
                 return;
 
             _networkConnectionsByConnection.Remove(connection);
-            NotifyRemoteDisconnected(connection, connection.IdBySocket);
+            _departureReasonsByNetworkConnection.Remove(networkConnection, out string departureReason);
+
+            NotifyRemoteDisconnected(connection, connection.IdBySocket, departureReason);
         }
 
         /// <summary>
@@ -806,6 +870,7 @@ namespace Nucleus.Integrations.UnityTransport
             _connectionsByNetworkConnection.Clear();
             _networkConnectionsByConnection.Clear();
             _departedNetworkConnections.Clear();
+            _departureReasonsByNetworkConnection.Clear();
             _sendQueue.Clear();
             UnityTransportDriverIO.DiscardSplitPackets(_splitPackets);
         }

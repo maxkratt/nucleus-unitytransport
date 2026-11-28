@@ -28,5 +28,5 @@ The smallest Unity Transport session: one peer hosts or runs a server, others jo
 ## What to look at
 
 - `NetworkManager` holds the whole setup: `UnityCoreManager`, `UnityTransportManager`, `NucleusUnityTransport`, `NetworkPlayerSpawner` and `QuickStartPanel`.
-- `QuickStartPanel.Join` is all a join takes: set `NucleusUnityTransport.Addressing` and `ServerAddress`, then `StartClientAsync`.
+- `QuickStartPanel.Join` is all a join takes: set `NucleusUnityTransport.Addressing` and `RemoteAddress`, then `StartClientAsync`.
 - `PlayerMover` (in Shared) moves the capsule only on the peer that controls it; `NetworkTransform` replicates it to the rest. Walk off the ground and the capsule falls, then drops back in above the middle.

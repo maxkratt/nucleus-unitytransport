@@ -1,5 +1,6 @@
 #if NUCLEUS_UNITY_TRANSPORT
 using System;
+using Nucleus.Connections;
 using Nucleus.Managers.Transports;
 using UnityEditor;
 using UnityEngine;
@@ -39,6 +40,10 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// What the row's Copy button copies, or <see langword="null"/> when there is nothing a client could paste.
         /// </summary>
         private string _serverRowCopyText;
+        /// <summary>
+        /// The text of the row showing this peer's client link to its server, or empty while the client has no driver link to read.
+        /// </summary>
+        private string _linkRowText = string.Empty;
         /// <summary>
         /// The version of Unity Transport this package is built against, shown in the status box.
         /// </summary>
@@ -255,6 +260,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         {
             SerializedProperty addressingSerializedProperty = serializedObject.FindProperty("_addressing");
             bool isRelay = !addressingSerializedProperty.hasMultipleDifferentValues && addressingSerializedProperty.intValue == (int)UnityTransportAddressing.Relay;
+            bool isWebSocket = !addressingSerializedProperty.hasMultipleDifferentValues && addressingSerializedProperty.intValue is (int)UnityTransportAddressing.WebSocket or (int)UnityTransportAddressing.UdpAndWebSocket;
 
             DrawHeader("Connection");
             EditorGUILayout.PropertyField(addressingSerializedProperty);
@@ -263,11 +269,14 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             {
                 if (!isRelay)
                 {
-                    SerializedProperty serverAddressSerializedProperty = serializedObject.FindProperty("_serverAddress");
+                    SerializedProperty remoteAddressSerializedProperty = serializedObject.FindProperty("_remoteAddress");
 
-                    EditorGUILayout.PropertyField(serverAddressSerializedProperty, new GUIContent("Server's Address", serverAddressSerializedProperty.tooltip));
+                    EditorGUILayout.PropertyField(remoteAddressSerializedProperty, new GUIContent("Remote Address", remoteAddressSerializedProperty.tooltip));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("_port"));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("_bindAddress"));
+
+                    if (isWebSocket)
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("_webSocketPath"));
                 }
             }
 
@@ -362,8 +371,15 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             _serverRowLabel = string.Empty;
             _serverRowText = string.Empty;
             _serverRowCopyText = null;
+            _linkRowText = string.Empty;
 
-            if (!Application.isPlaying || target is not NucleusUnityTransport { Transport: UnityTransportSockets unityTransportSockets } || !unityTransportSockets.CoreManager.TransportManager.IsServerStarted)
+            if (!Application.isPlaying || target is not NucleusUnityTransport { Transport: UnityTransportSockets unityTransportSockets })
+                return;
+
+            if (unityTransportSockets.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection) && unityTransportSockets.TryGetLinkStatus(serverConnection, out UnityTransportLinkStatus linkStatus))
+                _linkRowText = $"{linkStatus.LatencyMilliseconds} ms (min {linkStatus.MinimumLatencyMilliseconds}, max {linkStatus.MaximumLatencyMilliseconds}) · {linkStatus.ReliablePacketsResent} resent · {linkStatus.QueuedReliableBytes} B queued";
+
+            if (!unityTransportSockets.CoreManager.TransportManager.IsServerStarted)
                 return;
 
             if (unityTransportSockets.Addressing is UnityTransportAddressing.Relay)
@@ -389,10 +405,13 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         }
 
         /// <summary>
-        /// Draws, while a server runs, the row naming how clients reach it, with a button that copies its port.
+        /// Draws, while the client has a link to its server, that link's live status, and, while a server runs, the row naming how clients reach it, with a button that copies its port.
         /// </summary>
         private void DrawServerRow()
         {
+            if (_linkRowText.Length > 0)
+                EditorGUILayout.LabelField("Link to Server", _linkRowText);
+
             if (_serverRowLabel.Length == 0)
                 return;
 
@@ -513,6 +532,27 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             float unitWidth = EditorStyles.miniLabel.CalcSize(unitGuiContent).x;
 
             GUI.Label(new Rect(rowRect.xMax - unitWidth - UnitPadding, rowRect.y, unitWidth, rowRect.height), unitGuiContent, EditorStyles.miniLabel);
+        }
+    }
+}
+#else
+using UnityEditor;
+
+namespace Nucleus.Integrations.UnityTransport.Editor
+{
+    /// <summary>
+    /// Inspector presentation for <see cref="NucleusUnityTransport"/> while Unity Transport is not available: an error naming the cause above the settings.
+    /// </summary>
+    [CustomEditor(typeof(NucleusUnityTransport))]
+    [CanEditMultipleObjects]
+    public class NucleusUnityTransportEditor : UnityEditor.Editor
+    {
+        /// <inheritdoc/>
+        public override void OnInspectorGUI()
+        {
+            EditorGUILayout.HelpBox(NucleusUnityTransport.UnityTransportMissingText, MessageType.Error);
+
+            DrawDefaultInspector();
         }
     }
 }

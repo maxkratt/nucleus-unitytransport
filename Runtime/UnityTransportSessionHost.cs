@@ -235,7 +235,7 @@ namespace Nucleus.Integrations.UnityTransport
             }
             else
             {
-                _unityTransportSockets.ServerAddress = credential;
+                _unityTransportSockets.RemoteAddress = credential;
             }
 
             // Cleared here as well as at the client's start, so a start that does not run cannot leave an earlier refusal behind.

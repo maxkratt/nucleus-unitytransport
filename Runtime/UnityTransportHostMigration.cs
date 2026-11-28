@@ -1,4 +1,6 @@
 #if NUCLEUS_UNITY_TRANSPORT
+using System.Threading.Tasks;
+using CodeBoost.Logging;
 using Nucleus.Integrations.Newfarm;
 using Nucleus.Integrations.Unity.Transports;
 using Nucleus.Transports;
@@ -16,7 +18,8 @@ namespace Nucleus.Integrations.UnityTransport
     /// which session it is in, so a peer that joined by address or join code survives losing that host. A host addressed over UDP or
     /// WebSocket publishes <see cref="HostedAddress"/>, or its bind address when that is empty. A Relay host publishes
     /// <see cref="NucleusUnityTransport.RelayJoinCode"/>, and under Relay the game sets <see cref="RelayAllocator"/> and
-    /// <see cref="RelayJoiner"/>, since the transport never touches Unity Services itself.
+    /// <see cref="RelayJoiner"/>, since the transport never touches Unity Services itself. A Relay server that starts before the game has
+    /// set <see cref="NucleusUnityTransport.RelayJoinCode"/> plays on without a session, and opens it the moment the join code is set.
     /// The directory is reached over UDP, so a WebGL player has no host migration.
     /// Sessions need Nucleus Pro. This compiles in both editions, but with a Free <c>Nucleus.dll</c>
     /// <see cref="Nucleus.Managers.Server.ServerManager.IsHostMigrationAvailable"/> reads <see langword="false"/> and every session call
@@ -86,6 +89,23 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         private UnityTransportSessionHost _unityTransportSessionHost;
 
+        /// <summary>
+        /// The transport this tracks, or <see langword="null"/> until <see cref="CreateSessionHost"/> has run.
+        /// </summary>
+        private UnityTransportSockets _unityTransportSockets;
+
+        /// <summary>
+        /// True from the moment a Relay server's session failed to open for want of a join code until one is set.
+        /// </summary>
+        /// <remarks>Set by <see cref="OnSessionOpenFailed"/> and cleared by <see cref="OnRelayJoinCodeChanged"/>, so the retry follows the join code being set rather than polling for it.</remarks>
+        private bool _isAwaitingRelayJoinCode;
+
+        /// <summary>
+        /// True when the join code was set while no attempt was waiting for it, so the next failed attempt may have missed it.
+        /// </summary>
+        /// <remarks>Consumed by <see cref="OnSessionOpenFailed"/>, so one join code change causes at most one retry.</remarks>
+        private bool _isJoinCodeSetUnclaimed;
+
         /// <inheritdoc/>
         protected override ISessionHost CreateSessionHost(Transport transport)
         {
@@ -105,12 +125,104 @@ namespace Nucleus.Integrations.UnityTransport
                     RelayJoiner = _relayJoiner
                 };
 
+                _unityTransportSockets = unityTransportSockets;
+                _unityTransportSockets.RelayJoinCodeChanged += OnRelayJoinCodeChanged;
+
                 return _unityTransportSessionHost;
             }
 
             Debug.LogError($"[{nameof(UnityTransportHostMigration)}] on [{name}] needs a {nameof(NucleusUnityTransport)} beside it and found [{transport.GetType().Name}], so host migration is off.");
 
             return null;
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// A Relay server with no join code has nothing to publish, so its session waits for <see cref="NucleusUnityTransport.RelayJoinCode"/>.
+        /// If the code was set while the attempt ran, the session opens again at once.
+        /// </remarks>
+        protected override void OnSessionOpenFailed(SessionOpenResult sessionOpenResult)
+        {
+            base.OnSessionOpenFailed(sessionOpenResult);
+
+            if (sessionOpenResult is not SessionOpenResult.ServerAddressUnavailable || _unityTransportSockets is not { Addressing: UnityTransportAddressing.Relay })
+                return;
+
+            if (string.IsNullOrEmpty(_unityTransportSockets.RelayJoinCode))
+            {
+                _isJoinCodeSetUnclaimed = false;
+                _isAwaitingRelayJoinCode = true;
+
+                return;
+            }
+
+            /* Any other failure with a code set (such as one the transport refuses) is not cured by trying again; only a code set during the attempt is. */
+            if (!_isJoinCodeSetUnclaimed)
+                return;
+
+            _isJoinCodeSetUnclaimed = false;
+
+            _ = OpenSessionAgainAsync();
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Stops listening for the join code before the base hands the session on.</remarks>
+        protected override void OnDestroy()
+        {
+            if (_unityTransportSockets is not null)
+                _unityTransportSockets.RelayJoinCodeChanged -= OnRelayJoinCodeChanged;
+
+            _unityTransportSockets = null;
+            _isAwaitingRelayJoinCode = false;
+            _isJoinCodeSetUnclaimed = false;
+
+            base.OnDestroy();
+        }
+
+        /// <summary>
+        /// Opens the session of a Relay server that was waiting for its join code, now that one is set.
+        /// </summary>
+        /// <param name="relayJoinCode">The join code that was set.</param>
+        private void OnRelayJoinCodeChanged(string relayJoinCode)
+        {
+            if (string.IsNullOrEmpty(relayJoinCode))
+                return;
+
+            if (!_isAwaitingRelayJoinCode)
+            {
+                _isJoinCodeSetUnclaimed = true;
+
+                return;
+            }
+
+            _isAwaitingRelayJoinCode = false;
+
+            _ = OpenSessionAgainAsync();
+        }
+
+        /// <summary>
+        /// Asks the coordinator to open the session of the server that is running, which it could not when the server started.
+        /// </summary>
+        /// <returns>The attempt.</returns>
+        /// <remarks>The result is logged rather than raised, so a failure here does not wait for another join code on its own.</remarks>
+        private async Task OpenSessionAgainAsync()
+        {
+            try
+            {
+                NewfarmHostMigration newfarmHostMigration = Migration;
+
+                if (newfarmHostMigration is null)
+                    return;
+
+                SessionOpenResult sessionOpenResult = await newfarmHostMigration.OpenSessionAsync(NewfarmHostMigration.DefaultTimeoutMilliseconds);
+
+                if (sessionOpenResult is not SessionOpenResult.Success)
+                    Logger<UnityTransportHostMigration>.LogWarning($"The session did not open after the Relay join code was set: [{sessionOpenResult}].");
+            }
+            catch (System.Exception exception)
+            {
+                Logger<UnityTransportHostMigration>.LogError($"Opening the session after the Relay join code was set threw [{exception}].");
+            }
         }
     }
 }

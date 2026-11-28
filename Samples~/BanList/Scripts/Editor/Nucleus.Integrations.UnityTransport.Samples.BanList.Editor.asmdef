@@ -1,0 +1,23 @@
+{
+    "name": "Nucleus.Integrations.UnityTransport.Samples.BanList.Editor",
+    "rootNamespace": "Nucleus.Integrations.UnityTransport.Samples.BanList.Editor",
+    "references": [
+        "Nucleus.Integrations.UnityTransport.Samples.BanList",
+        "Nucleus.Integrations.Unity.Editor"
+    ],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.transport",
+            "expression": "",
+            "define": "NUCLEUS_UNITY_TRANSPORT"
+        }
+    ],
+    "noEngineReferences": false
+}

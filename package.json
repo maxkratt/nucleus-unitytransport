@@ -5,6 +5,19 @@
   "unity": "6000.5",
   "description": "Unity Transport transport for the Nucleus netcode engine: UDP, WebSocket for WebGL clients, and Unity Relay. Host migration through a Newfarm directory. Requires Nucleus 0.6.0 or later in Assets/Nucleus.",
   "license": "MIT",
+  "licensesUrl": "https://github.com/maxkratt/nucleus-unitytransport/blob/master/LICENSE.md",
+  "documentationUrl": "https://github.com/maxkratt/nucleus-unitytransport/blob/master/README.md",
+  "changelogUrl": "https://github.com/maxkratt/nucleus-unitytransport/blob/master/CHANGELOG.md",
+  "keywords": [
+    "nucleus",
+    "unity transport",
+    "udp",
+    "websocket",
+    "relay",
+    "networking",
+    "transport",
+    "multiplayer"
+  ],
   "samples": [
     {
       "displayName": "Shared",
@@ -20,6 +33,11 @@
       "displayName": "Relay",
       "description": "Host and join through Unity Relay with a join code, over DTLS or secure WebSocket. Needs the Multiplayer Services package.",
       "path": "Samples~/Relay"
+    },
+    {
+      "displayName": "Ban List",
+      "description": "Kick, ban and blacklist players by address, and tell a banned client why.",
+      "path": "Samples~/BanList"
     },
     {
       "displayName": "Lobby Host Migration",

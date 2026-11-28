@@ -10,11 +10,13 @@ using Nucleus.Transports.Sockets;
 using Unity.Collections;
 using Unity.Networking.Transport;
 using Unity.Networking.Transport.Error;
+using Unity.Networking.Transport.Relay;
+using Unity.Networking.Transport.Utilities;
 
 namespace Nucleus.Integrations.UnityTransport
 {
     /// <summary>
-    /// The client half of <see cref="UnityTransportSockets"/>: dials <see cref="UnityTransportSockets.ServerAddress"/>, or the Relay server,
+    /// The client half of <see cref="UnityTransportSockets"/>: dials <see cref="UnityTransportSockets.RemoteAddress"/>, or the Relay server,
     /// on its own <see cref="NetworkDriver"/>, or pairs in process with this peer's own server.
     /// </summary>
     /// <remarks>Inbound packets are attributed to the server socket's Connection, which is what the engine expects of a client.</remarks>
@@ -52,6 +54,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// True while this client is paired in process with this peer's own server, with no driver of its own.
         /// </summary>
         private bool _isLoopback;
+        /// <summary>
+        /// True while the driver dials through a Relay allocation, whose status is read after each update.
+        /// </summary>
+        private bool _isRelay;
         /// <summary>
         /// The reliable packets waiting for room in the driver.
         /// </summary>
@@ -101,6 +107,23 @@ namespace Nucleus.Integrations.UnityTransport
             NetworkPipeline pipeline = channel is Channel.Reliable ? _reliablePipeline : _unreliablePipeline;
             headerBytes = _driver.MaxHeaderSize(pipeline);
             payloadBytes = _driver.GetMaxSupportedPayloadSize(_networkConnection, pipeline);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Reads Unity Transport's live status of the client's link to the server.
+        /// </summary>
+        /// <param name="linkStatus">The status, when the client has a connected link to read.</param>
+        /// <returns><see langword="true"/> while the client rides a connected driver link; a client paired in process has none.</returns>
+        internal bool TryGetLinkStatus(out UnityTransportLinkStatus linkStatus)
+        {
+            linkStatus = default;
+
+            if (!_driver.IsCreated || !_networkConnection.IsCreated || _driver.GetConnectionState(_networkConnection) is not NetworkConnection.State.Connected)
+                return false;
+
+            linkStatus = new(_driver.GetConnectionStatistics(_networkConnection), _sendQueue.GetQueuedBytes(_networkConnection));
 
             return true;
         }
@@ -195,26 +218,33 @@ namespace Nucleus.Integrations.UnityTransport
 
             if (outgoingPacket.Channel is Channel.Reliable)
             {
-                if (_sendQueue.TrySendReliable(ref _driver, _reliablePipeline, _networkConnection, outgoingPacket.Payload, _unityTransportSockets.MaximumQueuedReliableBytes))
+                if (_sendQueue.TrySendReliable(ref _driver, _reliablePipeline, _networkConnection, outgoingPacket.Payload, _unityTransportSockets.MaximumQueuedReliableBytes, out StatusCode reliableStatusCode))
                 {
                     Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
                 }
                 else
                 {
-                    DropRefusedLink();
+                    NetworkConnection refusedNetworkConnection = _networkConnection;
+
                     Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
+
+                    // The handlers see the Connection still connected. One of them may drop the client, so the drop waits on the link being the same.
+                    _unityTransportSockets.NotifySendFailed(Invoker.Client, _unityTransportSockets.ServerSocket.Connection, Channel.Reliable, reliableStatusCode);
+
+                    if (_driver.IsCreated && _networkConnection == refusedNetworkConnection)
+                        DropRefusedLink();
                 }
 
                 return;
             }
 
-            if (UnityTransportDriverIO.TrySendUnreliable(ref _driver, _unreliablePipeline, _networkConnection, outgoingPacket.Payload))
+            if (UnityTransportDriverIO.TrySendUnreliable(ref _driver, _unreliablePipeline, _networkConnection, outgoingPacket.Payload, out StatusCode unreliableStatusCode))
             {
                 Nucleus.Managers.Transports.TransportManager.PacketOffloaded(outgoingPacket);
             }
             else
             {
-                _unityTransportSockets.RefusedUnreliableSendCount++;
+                _unityTransportSockets.NotifySendFailed(Invoker.Client, _unityTransportSockets.ServerSocket.Connection, Channel.Unreliable, unreliableStatusCode);
                 Nucleus.Managers.Transports.TransportManager.PacketFailed(outgoingPacket);
             }
         }
@@ -233,6 +263,15 @@ namespace Nucleus.Integrations.UnityTransport
                 return;
 
             _driver.ScheduleUpdate().Complete();
+
+            // An invalid allocation raises no driver event, so the status is read after each update.
+            if (_isRelay && _driver.GetRelayConnectionStatus() is RelayConnectionStatus.AllocationInvalid)
+            {
+                Logger<UnityTransportClientSocket>.LogError("The Relay allocation is invalid, because it was refused or timed out, so the client's link dropped.");
+                DropLink(UnityTransportSockets.RelayAllocationInvalidText);
+
+                return;
+            }
 
             Connection serverConnection = _unityTransportSockets.ServerSocket.Connection;
             NetworkEvent.Type eventType;
@@ -262,15 +301,7 @@ namespace Nucleus.Integrations.UnityTransport
                         // The driver has forgotten the connection already, so there is nothing to close.
                         _networkConnection = default;
 
-                        bool isConnected = Connection.LocalState is LocalConnectionState.Connected;
-
-                        ReleaseDriver();
-
-                        // A link that was up drops once the packets read in this pass, a kick's reason among them, have dispatched.
-                        if (isConnected)
-                            DeferLocalClientLinkDrop();
-                        else
-                            UnityTransportSockets.ChangeLocalStateToDisconnected(TransportManager, Invoker.Client, Connection);
+                        DropLink(UnityTransportSockets.GetCloseText(disconnectReason));
 
                         break;
                     }
@@ -278,13 +309,21 @@ namespace Nucleus.Integrations.UnityTransport
             }
 
             // Drained after the events, so a link the server closed is released before anything more is sent on it.
-            if (_driver.IsCreated && !_sendQueue.TryDrain(ref _driver, _reliablePipeline, _networkConnection))
-                DropRefusedLink();
+            if (_driver.IsCreated && !_sendQueue.TryDrain(ref _driver, _reliablePipeline, _networkConnection, out StatusCode drainStatusCode))
+            {
+                NetworkConnection refusedNetworkConnection = _networkConnection;
+
+                // The handlers see the Connection still connected. One of them may drop the client, so the drop waits on the link being the same.
+                _unityTransportSockets.NotifySendFailed(Invoker.Client, serverConnection, Channel.Reliable, drainStatusCode);
+
+                if (_driver.IsCreated && _networkConnection == refusedNetworkConnection)
+                    DropRefusedLink();
+            }
         }
 
         /// <summary>
         /// Pairs with this peer's own server when it runs, otherwise creates the driver and starts connecting through Relay or to
-        /// <see cref="UnityTransportSockets.ServerAddress"/>.
+        /// <see cref="UnityTransportSockets.RemoteAddress"/>.
         /// </summary>
         /// <returns>The result of the start. A dialled link is still connecting when this returns.</returns>
         /// <remarks>
@@ -306,14 +345,14 @@ namespace Nucleus.Integrations.UnityTransport
 
             _unityTransportSockets.IsLastConnectRefused = false;
 
-            string serverAddress = _unityTransportSockets.ServerAddress;
+            string remoteAddress = _unityTransportSockets.RemoteAddress;
             bool isRelay = _unityTransportSockets.Addressing is UnityTransportAddressing.Relay;
 
             // A peer running its own server only ever joins that server, so an address left over from an earlier join is ignored.
             if (serverSocket.IsListening)
             {
-                if (!isRelay && !string.IsNullOrWhiteSpace(serverAddress))
-                    Logger<UnityTransportClientSocket>.LogWarning($"Ignoring the address [{serverAddress}] because this peer is running a server, whose client joins it. Stop the server first to join another.");
+                if (!isRelay && !string.IsNullOrWhiteSpace(remoteAddress))
+                    Logger<UnityTransportClientSocket>.LogWarning($"Ignoring the address [{remoteAddress}] because this peer is running a server, whose client joins it. Stop the server first to join another.");
 
                 return StartLoopback(serverSocket);
             }
@@ -330,16 +369,16 @@ namespace Nucleus.Integrations.UnityTransport
                 return Dial(_unityTransportSockets.IsRelayWebSocket, _unityTransportSockets.RelayServerData.Value.Endpoint, hostName: null, port: 0);
             }
 
-            if (string.IsNullOrWhiteSpace(serverAddress))
+            if (string.IsNullOrWhiteSpace(remoteAddress))
             {
-                Logger<UnityTransportClientSocket>.LogError($"No server to join. Set [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.ServerAddress)}] or [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.RelayServerData)}], or start this peer's server first.");
+                Logger<UnityTransportClientSocket>.LogError($"No server to join. Set [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.RemoteAddress)}] or [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.RelayServerData)}], or start this peer's server first.");
 
                 return ConnectionStateChangeResult.UnspecifiedError;
             }
 
-            if (!UnityTransportDriverIO.TryParseEndpoint(serverAddress, _unityTransportSockets.Configuration.Port, out NetworkEndpoint serverEndpoint, out string hostName, out ushort port, isPortForced: false))
+            if (!UnityTransportDriverIO.TryParseEndpoint(remoteAddress, _unityTransportSockets.Configuration.Port, out NetworkEndpoint serverEndpoint, out string hostName, out ushort port, isPortForced: false))
             {
-                Logger<UnityTransportClientSocket>.LogError($"[{serverAddress}] is not an IP address or a host name, such as 203.0.113.7:7777, [2001:db8::7]:7777 or game.example.com:7777.");
+                Logger<UnityTransportClientSocket>.LogError($"[{remoteAddress}] is not an IP address or a host name, such as 203.0.113.7:7777, [2001:db8::7]:7777 or game.example.com:7777.");
 
                 return ConnectionStateChangeResult.UnspecifiedError;
             }
@@ -374,6 +413,18 @@ namespace Nucleus.Integrations.UnityTransport
                 return ConnectionStateChangeResult.UnspecifiedError;
             }
 
+            byte[] connectPayload = _unityTransportSockets.ConnectPayload;
+
+            if (connectPayload is not null && connectPayload.Length > UnityTransportSockets.MaximumConnectPayloadBytes)
+            {
+                Logger<UnityTransportClientSocket>.LogError($"The client cannot start: [{nameof(UnityTransportSockets)}.{nameof(UnityTransportSockets.ConnectPayload)}] holds [{connectPayload.Length}] bytes and a connect payload is at most [{UnityTransportSockets.MaximumConnectPayloadBytes}].");
+
+                return ConnectionStateChangeResult.UnspecifiedError;
+            }
+
+            if (!_unityTransportSockets.IsWebSocketPathValid(isWebSocket))
+                return ConnectionStateChangeResult.UnspecifiedError;
+
             if (!UnityTransportSockets.ChangeLocalState(TransportManager, Invoker.Client, LocalConnectionState.Connecting, Connection))
                 return ConnectionStateChangeResult.UnspecifiedError;
 
@@ -391,7 +442,26 @@ namespace Nucleus.Integrations.UnityTransport
             }
 
             _isDriverSimulated = _unityTransportSockets.IsSimulatingNetworkConditions;
-            _networkConnection = hostName is null ? _driver.Connect(serverEndpoint) : _driver.Connect(new FixedString512Bytes(hostName), port);
+            _isRelay = _unityTransportSockets.Addressing is UnityTransportAddressing.Relay;
+            _sendQueue.SetSendQueueCapacity(_unityTransportSockets.GetQueueCapacity(isServer: false));
+
+            if (connectPayload is { Length: > 0 })
+            {
+                NativeArray<byte> connectPayloadArray = new(connectPayload, Allocator.Temp);
+
+                try
+                {
+                    _networkConnection = hostName is null ? _driver.Connect(serverEndpoint, connectPayloadArray) : _driver.Connect(new FixedString512Bytes(hostName), port, connectPayloadArray);
+                }
+                finally
+                {
+                    connectPayloadArray.Dispose();
+                }
+            }
+            else
+            {
+                _networkConnection = hostName is null ? _driver.Connect(serverEndpoint) : _driver.Connect(new FixedString512Bytes(hostName), port);
+            }
 
             string target = hostName is null ? serverEndpoint.ToString() : $"{hostName}:{port}";
 
@@ -448,6 +518,23 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
+        /// Releases the driver after the other end or a timeout closed the link, and walks the client's state down.
+        /// </summary>
+        /// <param name="disconnectReason">Why the link went down, given to the game, or <see langword="null"/> for none.</param>
+        /// <remarks>A link that was up drops once the packets read in this pass, a kick's reason among them, have dispatched.</remarks>
+        private void DropLink(string disconnectReason)
+        {
+            bool isConnected = Connection.LocalState is LocalConnectionState.Connected;
+
+            ReleaseDriver();
+
+            if (isConnected)
+                DeferLocalClientLinkDrop(disconnectReason);
+            else
+                UnityTransportSockets.ChangeLocalStateToDisconnected(TransportManager, Invoker.Client, Connection, disconnectReason);
+        }
+
+        /// <summary>
         /// Drops the link after the driver refused a reliable packet, once the packets already read have dispatched.
         /// </summary>
         private void DropRefusedLink()
@@ -475,6 +562,7 @@ namespace Nucleus.Integrations.UnityTransport
 
             _driver = default;
             _isDriverSimulated = false;
+            _isRelay = false;
             _networkConnection = default;
             _sendQueue.Clear();
             UnityTransportDriverIO.DiscardSplitPackets(_splitPackets);

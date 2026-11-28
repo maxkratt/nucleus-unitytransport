@@ -1,6 +1,7 @@
 #if NUCLEUS_UNITY_TRANSPORT
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Newfarm.Server;
@@ -66,6 +67,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// How many times the Relay callback cases' allocation callback has been called.
         /// </summary>
         private int _relayAllocationCount;
+        /// <summary>
+        /// Why each session the Relay join code case opened failed to open, in order.
+        /// </summary>
+        private readonly List<SessionOpenResult> _sessionOpenFailures = new();
 
         /// <summary>
         /// A session host hosting by address names its address and port, and a second peer's session host joins by that credential, is
@@ -77,8 +82,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator HostMigration_HostingByAddress_NamesItsAddress_AndASecondPeerJoinsByIt()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager hostCoreManager = NewPeer("UdpHost", port, serverAddress: null, out UnityTransportManager hostTransportManager);
-            UnityCoreManager joinerCoreManager = NewPeer("UdpJoiner", port, serverAddress: null, out UnityTransportManager joinerTransportManager);
+            UnityCoreManager hostCoreManager = NewPeer("UdpHost", port, remoteAddress: null, out UnityTransportManager hostTransportManager);
+            UnityCoreManager joinerCoreManager = NewPeer("UdpJoiner", port, remoteAddress: null, out UnityTransportManager joinerTransportManager);
 
             yield return WaitForTask(hostTransportManager.EnsureAddedAsync());
             yield return WaitForTask(joinerTransportManager.EnsureAddedAsync());
@@ -122,8 +127,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator HostMigration_JoinRefusedByTheHost_IsCredentialUnreachable_AndUnanswered_IsLocalFailure()
         {
             ushort port = ProbeFreePort();
-            NewPeer("UdpHost", port, serverAddress: null, out UnityTransportManager hostTransportManager);
-            NewPeer("UdpJoiner", port, serverAddress: null, out UnityTransportManager joinerTransportManager);
+            NewPeer("UdpHost", port, remoteAddress: null, out UnityTransportManager hostTransportManager);
+            NewPeer("UdpJoiner", port, remoteAddress: null, out UnityTransportManager joinerTransportManager);
 
             yield return WaitForTask(hostTransportManager.EnsureAddedAsync());
             yield return WaitForTask(joinerTransportManager.EnsureAddedAsync());
@@ -164,7 +169,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator HostMigration_UnderRelay_UsesTheGameCallbacks_AndMapsTheirFailures()
         {
-            NewPeer("RelayPeer", ProbeFreePort(), serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager unityTransportManager);
+            NewPeer("RelayPeer", ProbeFreePort(), remoteAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager unityTransportManager);
 
             yield return WaitForTask(unityTransportManager.EnsureAddedAsync());
 
@@ -282,8 +287,96 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(NewfarmMigrationState.Hosting, promotedHostMigration.Migration.State, $"No survivor was promoted: the first is [{firstSurvivorHostMigration.Migration.State}], the second [{secondSurvivorHostMigration.Migration.State}].");
             Assert.AreEqual(NewfarmMigrationState.Playing, rejoinedHostMigration.Migration.State, "The other survivor is not playing in the session.");
             Assert.IsTrue(IsClientAuthenticated(rejoinedCoreManager), "The other survivor was never admitted by the promoted peer.");
-            Assert.AreEqual($"{LoopbackAddress}:{promotedPort}", ((UnityTransportSockets)rejoinedTransportManager.Transports[0]).ServerAddress, "The other survivor did not rejoin at the promoted peer's address.");
+            Assert.AreEqual($"{LoopbackAddress}:{promotedPort}", ((UnityTransportSockets)rejoinedTransportManager.Transports[0]).RemoteAddress, "The other survivor did not rejoin at the promoted peer's address.");
             Assert.AreEqual(promotedHostMigration.SessionId, rejoinedHostMigration.SessionId, "The survivors are not in the same session.");
+        }
+
+        /// <summary>
+        /// A Relay server that starts before the game has set its join code plays on without a session, which fails to open once, and
+        /// opens the moment the join code is set.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        /// <remarks>Ignored with a Free <c>Nucleus.dll</c>, which has no sessions. No Relay server is reached: the allocation is fabricated data.</remarks>
+        [UnityTest]
+        [Timeout(120000)]
+        public IEnumerator HostMigration_RelayServerWithoutJoinCode_FailsToOpenOnce_AndOpensWhenTheCodeIsSet()
+        {
+            ushort directoryPort = StartDirectory();
+            UnityCoreManager hostCoreManager = NewRelayHostMigrationPeer("RelayHost", directoryPort, out UnityTransportManager hostTransportManager, out NucleusUnityTransport nucleusUnityTransport, out UnityTransportHostMigration hostHostMigration);
+
+            if (!hostCoreManager.CoreManager.ServerManager.IsHostMigrationAvailable)
+                Assert.Ignore("Host migration needs Nucleus Pro.");
+
+            yield return WaitForTask(hostTransportManager.EnsureAddedAsync());
+
+            hostHostMigration.Migration.SessionOpenFailed += OnSessionOpenFailedRecorded;
+            LogAssert.ignoreFailingMessages = true;
+
+            try
+            {
+                yield return WaitForTask(hostTransportManager.StartServerAsync());
+                yield return WaitUntil(() => _sessionOpenFailures.Count > 0);
+
+                Assert.AreEqual(1, _sessionOpenFailures.Count, "The session did not fail to open exactly once.");
+                Assert.AreEqual(SessionOpenResult.ServerAddressUnavailable, _sessionOpenFailures[0], "The session failed to open for another reason than the missing join code.");
+                Assert.AreNotEqual(NewfarmMigrationState.Hosting, hostHostMigration.Migration.State, "The session was hosting before the join code was set.");
+
+                yield return WaitSeconds(QuietWaitSeconds);
+
+                Assert.AreEqual(1, _sessionOpenFailures.Count, "The session tried to open again before the join code was set.");
+
+                nucleusUnityTransport.RelayJoinCode = RelayJoinCode;
+
+                yield return WaitUntil(() => hostHostMigration.Migration.State is NewfarmMigrationState.Hosting);
+            }
+            finally
+            {
+                hostHostMigration.Migration.SessionOpenFailed -= OnSessionOpenFailedRecorded;
+                LogAssert.ignoreFailingMessages = false;
+            }
+
+            Assert.AreEqual(NewfarmMigrationState.Hosting, hostHostMigration.Migration.State, "The session never opened once the join code was set.");
+            Assert.AreNotEqual(NewfarmHostMigration.UnsetSessionId, hostHostMigration.SessionId, "The session holds no id after it opened.");
+            Assert.AreEqual(1, _sessionOpenFailures.Count, "Setting the join code failed the session again.");
+        }
+
+        /// <summary>
+        /// Records why a session failed to open.
+        /// </summary>
+        /// <param name="sessionOpenResult">Why the session could not be opened.</param>
+        private void OnSessionOpenFailedRecorded(SessionOpenResult sessionOpenResult) => _sessionOpenFailures.Add(sessionOpenResult);
+
+        /// <summary>
+        /// Creates a peer addressed through Relay on fabricated data, with no join code, whose <see cref="NucleusUnityTransport"/> has a
+        /// <see cref="UnityTransportHostMigration"/> beside it, pointed at the case's directory.
+        /// </summary>
+        /// <param name="objectName">The name of the object.</param>
+        /// <param name="directoryPort">The port the directory listens on.</param>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <param name="nucleusUnityTransport">The peer's transport component.</param>
+        /// <param name="unityTransportHostMigration">The peer's host migration component.</param>
+        /// <returns>The peer's core manager.</returns>
+        private UnityCoreManager NewRelayHostMigrationPeer(string objectName, ushort directoryPort, out UnityTransportManager unityTransportManager, out NucleusUnityTransport nucleusUnityTransport, out UnityTransportHostMigration unityTransportHostMigration)
+        {
+            GameObject peerObject = new(objectName);
+            peerObject.SetActive(false);
+            _createdObjects.Add(peerObject);
+
+            UnityCoreManager unityCoreManager = peerObject.AddComponent<UnityCoreManager>();
+            unityTransportManager = peerObject.AddComponent<UnityTransportManager>();
+
+            ushort port = ProbeFreePort();
+            nucleusUnityTransport = peerObject.AddComponent<NucleusUnityTransport>();
+            nucleusUnityTransport.Addressing = UnityTransportAddressing.Relay;
+            nucleusUnityTransport.RelayServerData = NewFakeRelayServerData(isWebSocket: false, port);
+
+            unityTransportHostMigration = peerObject.AddComponent<UnityTransportHostMigration>();
+            unityTransportHostMigration.DirectoryAddress = LoopbackAddress;
+            unityTransportHostMigration.DirectoryPort = directoryPort;
+
+            peerObject.SetActive(true);
+
+            return unityCoreManager;
         }
 
         /// <summary>
@@ -309,7 +402,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             NucleusUnityTransport nucleusUnityTransport = peerObject.AddComponent<NucleusUnityTransport>();
             SetSerializedField(nucleusUnityTransport, "_port", port);
-            nucleusUnityTransport.ServerAddress = $"{LoopbackAddress}:{remotePort}";
+            nucleusUnityTransport.RemoteAddress = $"{LoopbackAddress}:{remotePort}";
 
             unityTransportHostMigration = peerObject.AddComponent<UnityTransportHostMigration>();
             unityTransportHostMigration.DirectoryAddress = LoopbackAddress;
@@ -383,6 +476,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         private void StopDirectory()
         {
             _relayAllocationCount = 0;
+            _sessionOpenFailures.Clear();
 
             if (_newfarmServer is null)
                 return;

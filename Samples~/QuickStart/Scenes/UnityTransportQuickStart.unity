@@ -250,7 +250,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Nucleus.Integrations.UnityTransport::Nucleus.Integrations.UnityTransport.NucleusUnityTransport
   _addressing: 0
-  _serverAddress: 
+  _remoteAddress: 
   _port: 7777
   _bindAddress: 
   _connectingTimeoutSeconds: 10

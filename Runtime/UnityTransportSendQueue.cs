@@ -27,8 +27,8 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// The reliable pieces one flush may queue in the driver, which is half of its send queue.
         /// </summary>
-        /// <remarks>A reliable burst then never takes the buffers the frame's unreliable state needs.</remarks>
-        internal const int ReliablePiecesPerFlush = NetworkParameterConstants.SendQueueCapacity / 2;
+        /// <remarks>A reliable burst then never takes the buffers the frame's unreliable state needs. Set with <see cref="SetSendQueueCapacity"/>.</remarks>
+        internal int ReliablePiecesPerFlush { get; private set; } = NetworkParameterConstants.SendQueueCapacity / 2;
         /// <summary>
         /// The reliable packets each connection has waiting, in order.
         /// </summary>
@@ -47,24 +47,28 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="networkConnection">The connection to send to.</param>
         /// <param name="payload">The packet's bytes, which are copied when queued.</param>
         /// <param name="maximumQueuedBytes">The most bytes the connection may have waiting, past which the link is refused.</param>
+        /// <param name="statusCode"><see cref="StatusCode.Success"/> when the packet was sent or queued; otherwise why it was refused, which is <see cref="StatusCode.NetworkSendQueueFull"/> when the queue is past its cap.</param>
         /// <returns><see langword="true"/> when the packet was sent or queued, and <see langword="false"/> when the driver refused it or the queue is past its cap, which the caller answers by closing the link.</returns>
         /// <remarks>A packet behind a non-empty queue goes straight to the back of it, so the order holds.</remarks>
-        internal bool TrySendReliable(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection, ArraySegment<byte> payload, int maximumQueuedBytes)
+        internal bool TrySendReliable(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection, ArraySegment<byte> payload, int maximumQueuedBytes, out StatusCode statusCode)
         {
+            statusCode = StatusCode.Success;
+
             _pendingSendsByNetworkConnection.TryGetValue(networkConnection, out PendingSends pendingSends);
 
             int sentBytes = 0;
 
             if (pendingSends is null || pendingSends.Packets.Count == 0)
             {
-                StatusCode statusCode = SendPieces(ref driver, pipeline, networkConnection, payload.Array, payload.Offset, payload.Count, ref sentBytes);
+                StatusCode sendStatusCode = SendPieces(ref driver, pipeline, networkConnection, payload.Array, payload.Offset, payload.Count, ref sentBytes);
 
-                if (statusCode is StatusCode.Success)
+                if (sendStatusCode is StatusCode.Success)
                     return true;
 
-                if (statusCode is not StatusCode.NetworkSendQueueFull)
+                if (sendStatusCode is not StatusCode.NetworkSendQueueFull)
                 {
-                    Logger<UnityTransportSockets>.LogError($"Unity Transport refused a reliable packet of [{payload.Count}] bytes for [{driver.GetRemoteEndpoint(networkConnection)}]: [{statusCode}], so the link was closed.");
+                    Logger<UnityTransportSockets>.LogError($"Unity Transport refused a reliable packet of [{payload.Count}] bytes for [{driver.GetRemoteEndpoint(networkConnection)}]: [{sendStatusCode}], so the link was closed.");
+                    statusCode = sendStatusCode;
 
                     return false;
                 }
@@ -81,6 +85,7 @@ namespace Nucleus.Integrations.UnityTransport
             if ((long)pendingSends.QueuedBytes + remainingBytes > maximumQueuedBytes)
             {
                 Logger<UnityTransportSockets>.LogError($"[{(long)pendingSends.QueuedBytes + remainingBytes}] reliable bytes would wait for [{driver.GetRemoteEndpoint(networkConnection)}], past the cap of [{maximumQueuedBytes}], so the link was closed.");
+                statusCode = StatusCode.NetworkSendQueueFull;
 
                 return false;
             }
@@ -103,9 +108,12 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="driver">The driver to send through, updated this frame.</param>
         /// <param name="pipeline">The reliable pipeline.</param>
         /// <param name="networkConnection">The connection.</param>
+        /// <param name="statusCode">Why the driver refused a piece, or <see cref="StatusCode.Success"/> when it did not.</param>
         /// <returns><see langword="false"/> when the driver refused a piece for a reason other than lack of room, which the caller answers by closing the link.</returns>
-        internal bool TryDrain(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection)
+        internal bool TryDrain(ref NetworkDriver driver, NetworkPipeline pipeline, NetworkConnection networkConnection, out StatusCode statusCode)
         {
+            statusCode = StatusCode.Success;
+
             if (!_pendingSendsByNetworkConnection.TryGetValue(networkConnection, out PendingSends pendingSends))
                 return true;
 
@@ -113,17 +121,18 @@ namespace Nucleus.Integrations.UnityTransport
             {
                 QueuedPacket queuedPacket = pendingSends.Packets.Peek();
                 int sentBytes = pendingSends.HeadSentBytes;
-                StatusCode statusCode = SendPieces(ref driver, pipeline, networkConnection, queuedPacket.Bytes, offset: 0, queuedPacket.Count, ref sentBytes);
+                StatusCode sendStatusCode = SendPieces(ref driver, pipeline, networkConnection, queuedPacket.Bytes, offset: 0, queuedPacket.Count, ref sentBytes);
 
                 pendingSends.QueuedBytes -= sentBytes - pendingSends.HeadSentBytes;
                 pendingSends.HeadSentBytes = sentBytes;
 
-                if (statusCode is StatusCode.NetworkSendQueueFull)
+                if (sendStatusCode is StatusCode.NetworkSendQueueFull)
                     return true;
 
-                if (statusCode is not StatusCode.Success)
+                if (sendStatusCode is not StatusCode.Success)
                 {
-                    Logger<UnityTransportSockets>.LogError($"Unity Transport refused a queued reliable packet of [{queuedPacket.Count}] bytes for [{driver.GetRemoteEndpoint(networkConnection)}]: [{statusCode}], so the link was closed.");
+                    Logger<UnityTransportSockets>.LogError($"Unity Transport refused a queued reliable packet of [{queuedPacket.Count}] bytes for [{driver.GetRemoteEndpoint(networkConnection)}]: [{sendStatusCode}], so the link was closed.");
+                    statusCode = sendStatusCode;
 
                     return false;
                 }
@@ -137,6 +146,19 @@ namespace Nucleus.Integrations.UnityTransport
 
             return true;
         }
+
+        /// <summary>
+        /// Gets how many reliable bytes a connection has waiting for room in the driver.
+        /// </summary>
+        /// <param name="networkConnection">The connection.</param>
+        /// <returns>The unsent bytes, or zero when nothing waits.</returns>
+        internal uint GetQueuedBytes(NetworkConnection networkConnection) => _pendingSendsByNetworkConnection.TryGetValue(networkConnection, out PendingSends pendingSends) ? (uint)pendingSends.QueuedBytes : 0u;
+
+        /// <summary>
+        /// Sizes the share of the driver's send queue that one flush's reliable pieces may take.
+        /// </summary>
+        /// <param name="sendQueueCapacity">How many packets the driver's send queue holds.</param>
+        internal void SetSendQueueCapacity(int sendQueueCapacity) => ReliablePiecesPerFlush = sendQueueCapacity / 2;
 
         /// <summary>
         /// Lets the next flush take a fresh share of the driver's send queue.

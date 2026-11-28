@@ -15,13 +15,16 @@ using Nucleus.Integrations.Unity.Managers.Transports;
 using Nucleus.Managers.Messages;
 using Nucleus.Managers.NetworkLoop;
 using Nucleus.Managers.Server;
+using Nucleus.Managers.Transports;
 using Nucleus.Packets;
 using Nucleus.Serializers;
 using Nucleus.Transports;
 using Unity.Networking.Transport.Error;
 using Unity.Networking.Transport.Relay;
 using Unity.Networking.Transport.TLS;
+using Unity.Networking.Transport.Utilities;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.TestTools;
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
@@ -61,6 +64,27 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The latency the simulation cases ask each peer to add to its sends, in milliseconds.
         /// </summary>
         private const int SimulatedLatencyMilliseconds = 400;
+        /// <summary>
+        /// The one way latency the resend case simulates, in milliseconds, which puts the round trip past Unity Transport's default resend cap of 200 ms.
+        /// </summary>
+        private const int ResendLatencyMilliseconds = 250;
+        /// <summary>
+        /// How long the resend case sends reliable messages, in seconds.
+        /// </summary>
+        private const float ResendTrafficSeconds = 2f;
+        /// <summary>
+        /// The most resends per reliable packet sent that the resend case allows.
+        /// </summary>
+        /// <remarks>
+        /// Unity Transport times a resend by the round trip it measures, which is a little under what an acknowledgement takes, so even a
+        /// healthy link resends about once per packet. Measured over a 500 ms round trip, Unity Transport's default 200 ms cap resends 2.5
+        /// times per packet and this transport's cap 1.5 times, so the ceiling sits between the two.
+        /// </remarks>
+        private const float ResendShareCeiling = 2f;
+        /// <summary>
+        /// The most connections the queue capacity case lets its server hold.
+        /// </summary>
+        private const uint QueueCapacityMaximumConnections = 300;
         /// <summary>
         /// The share of the simulated latency a message must take at least, allowing for the clock's granularity.
         /// </summary>
@@ -183,6 +207,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         private string _receivedKickReason;
         /// <summary>
+        /// The reason the client's link went down, as the engine reported it, or <see langword="null"/> while none has.
+        /// </summary>
+        private string _clientDisconnectReason;
+        /// <summary>
+        /// The reason the server's last remote client departed, as the engine reported it, or <see langword="null"/> while none has.
+        /// </summary>
+        private string _remoteDepartureReason;
+        /// <summary>
         /// How long the last measured message took to arrive, in seconds.
         /// </summary>
         private float _measuredSeconds;
@@ -225,6 +257,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _filteredAddresses.Clear();
             _loggedTexts.Clear();
             _receivedKickReason = null;
+            _clientDisconnectReason = null;
+            _remoteDepartureReason = null;
             _remoteAuthenticatedCount = 0;
             _corruptedBytesMessageCount = 0;
             _serverReceivedSequences.Clear();
@@ -232,6 +266,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _serverReceivedLengths.Clear();
             _clientReceivedLengths.Clear();
             _watchedServerSockets = null;
+            _sendFailedCalls.Clear();
+            _filteredPayloads.Clear();
 
             yield return null;
 
@@ -254,7 +290,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             string label = isSecure ? $"{addressing} secure" : $"{addressing}";
             string secureCommonName = isSecure ? UnityTransportPlayTestCertificate.CommonName : null;
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, secureCommonName, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, remoteAddress: null, addressing, secureCommonName, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, secureCommonName, out UnityTransportManager clientTransportManager);
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
@@ -313,7 +349,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator Host_OwnClient_JoinsInProcess([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket, UnityTransportAddressing.UdpAndWebSocket)] UnityTransportAddressing addressing)
         {
-            UnityCoreManager hostCoreManager = NewPeer("Host", ProbeFreePort(), serverAddress: null, addressing, secureCommonName: null, out UnityTransportManager hostTransportManager);
+            UnityCoreManager hostCoreManager = NewPeer("Host", ProbeFreePort(), remoteAddress: null, addressing, secureCommonName: null, out UnityTransportManager hostTransportManager);
 
             yield return WaitForTask(hostTransportManager.StartHostAsync());
             yield return WaitUntil(() => IsClientAuthenticated(hostCoreManager));
@@ -333,7 +369,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator Host_KicksOwnClientWithAReason_ClientReceivesTheReasonAndRejoins()
         {
-            UnityCoreManager hostCoreManager = NewPeer("UdpHost", ProbeFreePort(), serverAddress: null, out UnityTransportManager hostTransportManager);
+            UnityCoreManager hostCoreManager = NewPeer("UdpHost", ProbeFreePort(), remoteAddress: null, out UnityTransportManager hostTransportManager);
 
             yield return WaitForTask(hostTransportManager.StartHostAsync());
             yield return WaitUntil(() => IsClientAuthenticated(hostCoreManager));
@@ -408,7 +444,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator RemoteClient_DeniedByAuthenticator_ReceivesTheReasonBeforeTheDrop()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
 
             yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
@@ -447,7 +483,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator RemoteClient_RefusedBeforeAdmission_NeverReachesTheEngine([Values(false, true)] bool isServerFull)
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
 
             yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
@@ -492,7 +528,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             if (!isServerFull)
             {
                 Assert.AreEqual(1, _filteredAddresses.Count, "The filter was not asked about the client exactly once.");
-                StringAssert.StartsWith("127.0.0.1:", _filteredAddresses[0], "The filter was not given the client's address.");
+                Assert.AreEqual("127.0.0.1", _filteredAddresses[0], "The filter was not given the client's address without its port.");
             }
         }
 
@@ -530,7 +566,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator Client_NoAddressAndNoServer_RefusesToStart()
         {
-            UnityCoreManager clientCoreManager = NewPeer("UdpClient", ProbeFreePort(), serverAddress: null, out UnityTransportManager clientTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("UdpClient", ProbeFreePort(), remoteAddress: null, out UnityTransportManager clientTransportManager);
 
             LogAssert.Expect(LogType.Error, new Regex("No server to join"));
 
@@ -585,10 +621,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator UdpAndWebSocket_OneClientOfEach_BothExchangeAndLeave()
         {
             ushort port = ProbeFreePort();
-            string serverAddress = $"127.0.0.1:{port}";
-            UnityCoreManager serverCoreManager = NewPeer("DualServer", port, serverAddress: null, UnityTransportAddressing.UdpAndWebSocket, secureCommonName: null, out UnityTransportManager serverTransportManager);
-            UnityCoreManager udpClientCoreManager = NewPeer("UdpClient", port, serverAddress, UnityTransportAddressing.Udp, secureCommonName: null, out UnityTransportManager udpClientTransportManager);
-            UnityCoreManager webSocketClientCoreManager = NewPeer("WebSocketClient", port, serverAddress, UnityTransportAddressing.WebSocket, secureCommonName: null, out UnityTransportManager webSocketClientTransportManager);
+            string remoteAddress = $"127.0.0.1:{port}";
+            UnityCoreManager serverCoreManager = NewPeer("DualServer", port, remoteAddress: null, UnityTransportAddressing.UdpAndWebSocket, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager udpClientCoreManager = NewPeer("UdpClient", port, remoteAddress, UnityTransportAddressing.Udp, secureCommonName: null, out UnityTransportManager udpClientTransportManager);
+            UnityCoreManager webSocketClientCoreManager = NewPeer("WebSocketClient", port, remoteAddress, UnityTransportAddressing.WebSocket, secureCommonName: null, out UnityTransportManager webSocketClientTransportManager);
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
             Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server never started.");
@@ -666,7 +702,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator Secure_WrongCommonName_ClientIsRefused([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing)
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, UnityTransportPlayTestCertificate.CommonName, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, remoteAddress: null, addressing, UnityTransportPlayTestCertificate.CommonName, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, UnityTransportPlayTestCertificate.WrongCommonName, out UnityTransportManager clientTransportManager);
 
             yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
@@ -710,7 +746,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         {
             ushort port = ProbeFreePort();
             string commonName = UnityTransportPlayTestCertificate.CommonName;
-            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, UnityTransportAddressing.Udp, commonName, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, remoteAddress: null, UnityTransportAddressing.Udp, commonName, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", UnityTransportAddressing.Udp, commonName, out UnityTransportManager clientTransportManager);
 
             yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
@@ -761,8 +797,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator Relay_WithoutData_RefusesToStart()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
-            UnityCoreManager clientCoreManager = NewPeer("RelayClient", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager clientTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, remoteAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("RelayClient", port, remoteAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager clientTransportManager);
 
             LogAssert.Expect(LogType.Error, new Regex("The server cannot start under Relay.*RelayServerData"));
             LogAssert.Expect(LogType.Error, new Regex("The client cannot start under Relay.*RelayServerData"));
@@ -784,7 +820,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator Relay_FakeServer_StartsAndStopsWhenTheAllocationIsInvalid()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, remoteAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
             serverCoreManager.GetComponent<UnityTransportPlayTestTransport>().RelayServerData = NewFakeRelayServerData(isWebSocket: false, port);
 
             LogAssert.Expect(LogType.Error, new Regex("Failed to establish connection with the Relay server"));
@@ -819,7 +855,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator Relay_WebSocketData_CreatesAWebSocketDriver()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("RelayServer", port, remoteAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager serverTransportManager);
             serverCoreManager.GetComponent<UnityTransportPlayTestTransport>().RelayServerData = NewFakeRelayServerData(isWebSocket: true, port);
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
@@ -844,10 +880,11 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator Relay_Client_FakeData_GivesUpWithinTheConnectingTimeout()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager clientCoreManager = NewPeer("RelayClient", port, serverAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager clientTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("RelayClient", port, remoteAddress: null, UnityTransportAddressing.Relay, secureCommonName: null, out UnityTransportManager clientTransportManager);
             clientCoreManager.GetComponent<UnityTransportPlayTestTransport>().RelayServerData = NewFakeRelayServerData(isWebSocket: false, port);
 
             LogAssert.Expect(LogType.Error, new Regex("Failed to establish connection with the Relay server"));
+            LogAssert.Expect(LogType.Error, new Regex("The Relay allocation is invalid"));
 
             yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
 
@@ -880,7 +917,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator RemoteClient_LargeReliableMessages_ArriveWholeAndInOrder([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket, UnityTransportAddressing.UdpAndWebSocket)] UnityTransportAddressing addressing)
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, remoteAddress: null, addressing, secureCommonName: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, secureCommonName: null, out UnityTransportManager clientTransportManager);
 
             yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
@@ -1095,7 +1132,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator RemoteClient_DisconnectsMidTransfer_ServerReleasesItAndServesTheNext()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager firstClientCoreManager = NewPeer("UdpFirstClient", port, $"127.0.0.1:{port}", out UnityTransportManager firstClientTransportManager);
             UnityCoreManager secondClientCoreManager = NewPeer("UdpSecondClient", port, $"127.0.0.1:{port}", out UnityTransportManager secondClientTransportManager);
 
@@ -1164,7 +1201,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator RemoteClient_IsSentABulkWorldState_ArrivesWholeWhileStateFlows([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing)
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("Server", port, serverAddress: null, addressing, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("Server", port, remoteAddress: null, addressing, secureCommonName: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("Client", port, $"127.0.0.1:{port}", addressing, secureCommonName: null, out UnityTransportManager clientTransportManager);
 
             yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
@@ -1242,7 +1279,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             UnityTransportSockets serverSockets = (UnityTransportSockets)serverCoreManager.GetComponent<UnityTransportManager>().Transports[0];
             UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
             Assert.IsTrue(clientSockets.ClientSocket.TryMeasurePipeline(Channel.Reliable, out int _, out int reliablePayloadBytes), "The client has no driver to measure.");
-            Assert.That(Allocate, Is.AllocatingGCMemory(), "The measurement does not detect allocations in this player.");
+            Assert.Greater(CountAllocations(Allocate), 0, "The measurement does not detect allocations in this player.");
 
             PauseNetworkLoop(serverCoreManager);
             PauseNetworkLoop(clientCoreManager);
@@ -1324,7 +1361,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator RemoteClient_SimulatedLatencySetBeforeStart_DelaysMessagesByAtLeastTheLatency()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
 
             yield return EnableSimulatedLatency(serverTransportManager);
@@ -1349,7 +1386,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public IEnumerator RemoteClient_SimulatedLatencyClearedWhileConnected_StopsDelayingMessages()
         {
             ushort port = ProbeFreePort();
-            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
             UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
 
             yield return EnableSimulatedLatency(serverTransportManager);
@@ -1376,7 +1413,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         [Timeout(60000)]
         public IEnumerator SimulatedLatencySetOnPlainDrivers_WarnsThatItAppliesFromTheNextStart()
         {
-            UnityCoreManager serverCoreManager = NewPeer("UdpServer", ProbeFreePort(), serverAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", ProbeFreePort(), remoteAddress: null, out UnityTransportManager serverTransportManager);
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
 
@@ -1384,6 +1421,174 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             ((UnityTransportSockets)serverTransportManager.Transports[0]).SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = SimulatedLatencyMilliseconds });
 
             Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server stopped.");
+        }
+
+        /// <summary>
+        /// A reliable stream over a round trip longer than Unity Transport's default resend cap is not resent wholesale every 200 ms: the
+        /// transport's own cap leaves the acknowledgements time to arrive.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_ReliableStreamOverALongRoundTrip_IsResentRarely()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
+
+            yield return EnableSimulatedLatency(serverTransportManager, ResendLatencyMilliseconds);
+            yield return EnableSimulatedLatency(clientTransportManager, ResendLatencyMilliseconds);
+            yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
+
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client never authenticated through the simulated link.");
+            Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
+
+            UnityTransportClientSocket clientSocket = ((UnityTransportSockets)clientTransportManager.Transports[0]).ClientSocket;
+            Assert.IsTrue(clientSocket.TryGetLinkStatus(out UnityTransportLinkStatus startStatus), "The client has no link to read.");
+
+            float deadlineSeconds = Time.realtimeSinceStartup + ResendTrafficSeconds;
+
+            while (Time.realtimeSinceStartup < deadlineSeconds)
+            {
+                serverConnection.SendMessage(Channel.Reliable, new UnityTransportPlayTestText { Text = ClientText });
+
+                yield return null;
+            }
+
+            // The acknowledgements of the last packets are still on their way, which a resend would not wait for.
+            yield return WaitSeconds(ResendLatencyMilliseconds * 3f / 1000f);
+
+            Assert.IsTrue(clientSocket.TryGetLinkStatus(out UnityTransportLinkStatus endStatus), "The client's link was lost.");
+
+            uint packetsSent = endStatus.ReliablePacketsSent - startStatus.ReliablePacketsSent;
+            uint packetsResent = endStatus.ReliablePacketsResent - startStatus.ReliablePacketsResent;
+
+            Debug.Log($"Resend [{ResendLatencyMilliseconds}] ms each way: [{packetsResent}] of [{packetsSent}] reliable packets were resent.");
+            Assert.Greater(packetsSent, 0, "The client sent nothing.");
+            Assert.LessOrEqual(packetsResent, packetsSent * ResendShareCeiling, "The reliable window was resent far more than its round trip calls for.");
+        }
+
+        /// <summary>
+        /// A server that stops gives the client a reason for its link going down, and a client the server hears nothing from for the
+        /// connected timeout gives both ends one.
+        /// </summary>
+        /// <param name="isTimeout">True to cut the client's sends so both ends time out, false for the server to stop.</param>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator RemoteClient_LinkClosedByTheOtherEndOrATimeout_GivesTheGameAReason([Values(false, true)] bool isTimeout)
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out UnityTransportManager clientTransportManager);
+
+            // The simulator layer is what lets the case cut the client's sends later.
+            yield return EnableSimulatedLatency(serverTransportManager, 1);
+            yield return EnableSimulatedLatency(clientTransportManager, 1);
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+            UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
+            serverSockets.Configuration.ConnectedTimeoutSeconds = 1;
+            clientSockets.Configuration.ConnectedTimeoutSeconds = 1;
+
+            yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
+
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client never authenticated.");
+
+            TransportManager serverTransport = serverCoreManager.CoreManager.TransportManager;
+            TransportManager clientTransport = clientCoreManager.CoreManager.TransportManager;
+            serverTransport.ConnectionRemoteStateChanged += OnServerRemoteStateChanged;
+            clientTransport.ConnectionLocalStateChanged += OnClientLocalStateChanged;
+
+            try
+            {
+                if (isTimeout)
+                    clientSockets.SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = 1, PacketLossChance = 1f });
+                else
+                    yield return WaitForTask(serverSockets.DisconnectLocalConnectionAsync(Invoker.Server));
+
+                yield return WaitUntil(() => _clientDisconnectReason is not null && (!isTimeout || _remoteDepartureReason is not null));
+            }
+            finally
+            {
+                serverTransport.ConnectionRemoteStateChanged -= OnServerRemoteStateChanged;
+                clientTransport.ConnectionLocalStateChanged -= OnClientLocalStateChanged;
+            }
+
+            Assert.IsNotEmpty(_clientDisconnectReason, "The client's drop carried no reason.");
+
+            if (isTimeout)
+                Assert.IsNotEmpty(_remoteDepartureReason, "The server's departure carried no reason.");
+        }
+
+        /// <summary>
+        /// A WebSocket client connects to a server on the same non-default path, and one on another path does not.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator WebSocket_NonDefaultPath_ConnectsOnlyOnAMatchingPath()
+        {
+            const string ServerPath = "/nucleus-test";
+
+            ushort port = ProbeFreePort();
+            string remoteAddress = $"127.0.0.1:{port}";
+            UnityCoreManager serverCoreManager = NewPeer("WebSocketServer", port, remoteAddress: null, UnityTransportAddressing.WebSocket, secureCommonName: null, out UnityTransportManager serverTransportManager);
+            UnityCoreManager matchingClientCoreManager = NewPeer("MatchingClient", port, remoteAddress, UnityTransportAddressing.WebSocket, secureCommonName: null, out UnityTransportManager matchingClientTransportManager);
+            UnityCoreManager otherClientCoreManager = NewPeer("OtherClient", port, remoteAddress, UnityTransportAddressing.WebSocket, secureCommonName: null, out UnityTransportManager otherClientTransportManager);
+
+            yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
+            yield return WaitForTask(matchingClientTransportManager.EnsureAddedAsync());
+            yield return WaitForTask(otherClientTransportManager.EnsureAddedAsync());
+
+            ((UnityTransportSockets)serverTransportManager.Transports[0]).WebSocketPath = ServerPath;
+            ((UnityTransportSockets)matchingClientTransportManager.Transports[0]).WebSocketPath = ServerPath;
+            ((UnityTransportSockets)otherClientTransportManager.Transports[0]).WebSocketPath = "/elsewhere";
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+            yield return WaitForTask(otherClientTransportManager.StartClientAsync());
+            yield return WaitSeconds(QuietWaitSeconds);
+
+            Assert.IsFalse(IsClientAuthenticated(otherClientCoreManager), "A client on another path was admitted.");
+            Assert.AreEqual(0, CountConnections(serverCoreManager), "The server holds a client on another path.");
+
+            yield return WaitForTask(matchingClientTransportManager.StartClientAsync());
+            yield return WaitUntil(() => IsClientAuthenticated(matchingClientCoreManager));
+
+            Assert.IsTrue(IsClientAuthenticated(matchingClientCoreManager), "A client on the matching path never authenticated.");
+            Assert.AreEqual(1, CountConnections(serverCoreManager), "The server does not hold the client on its path.");
+        }
+
+        /// <summary>
+        /// A server's driver queues grow with its connection limit, never below the client's, and its send queue shares half of them
+        /// with a flush's reliable pieces.
+        /// </summary>
+        /// <returns>The coroutine driving the case.</returns>
+        [UnityTest]
+        [Timeout(60000)]
+        public IEnumerator Server_MaximumConnections_SizesTheQueues()
+        {
+            ushort port = ProbeFreePort();
+            UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
+
+            yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
+
+            UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
+            serverSockets.SetMaximumConnections(QueueCapacityMaximumConnections);
+
+            Assert.AreEqual(1200, serverSockets.GetQueueCapacity(isServer: true), "The server's queues are not four packets per connection.");
+            Assert.AreEqual(512, serverSockets.GetQueueCapacity(isServer: false), "The client's queues grew with the server's limit.");
+
+            serverSockets.SetMaximumConnections(10);
+
+            Assert.AreEqual(512, serverSockets.GetQueueCapacity(isServer: true), "A small server went below the minimum.");
+
+            serverSockets.SetMaximumConnections(QueueCapacityMaximumConnections);
+
+            yield return WaitForTask(serverTransportManager.StartServerAsync());
+
+            Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The server never started.");
+            Assert.AreEqual(600, UnityTransportPlayTestTraffic.GetSendQueue(serverSockets.ServerSocket).ReliablePiecesPerFlush, "A flush may not queue half of the server's send queue.");
         }
 
         /// <summary>
@@ -1432,9 +1637,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             SetSerializedField(nucleusUnityTransport, "_idleTimeoutSeconds", (ushort)9);
             SetSerializedField(nucleusUnityTransport, "_maximumClientPacketBytes", 2048u);
             SetSerializedField(nucleusUnityTransport, "_serverCommonName", "example.test");
+            SetSerializedField(nucleusUnityTransport, "_webSocketPath", "/game");
             nucleusUnityTransport.Addressing = UnityTransportAddressing.WebSocket;
             nucleusUnityTransport.BindAddress = UnityTransportSockets.LocalhostText;
-            nucleusUnityTransport.ServerAddress = "127.0.0.1:1234";
+            nucleusUnityTransport.RemoteAddress = "127.0.0.1:1234";
 
             peerObject.SetActive(true);
 
@@ -1450,15 +1656,16 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(7u, (uint)unityTransportSockets.ServerConfiguration.MaximumConnections);
             Assert.AreEqual(2048u, unityTransportSockets.MaximumClientPacketBytes);
             Assert.AreEqual("example.test", unityTransportSockets.ServerCommonName);
+            Assert.AreEqual("/game", unityTransportSockets.WebSocketPath);
             Assert.AreEqual(UnityTransportAddressing.WebSocket, unityTransportSockets.Addressing);
-            Assert.AreEqual("127.0.0.1:1234", unityTransportSockets.ServerAddress);
+            Assert.AreEqual("127.0.0.1:1234", unityTransportSockets.RemoteAddress);
             Assert.IsTrue(unityTransportSockets.ServerSocket.IsListening, "The server did not listen with the component's settings.");
 
             nucleusUnityTransport.Addressing = UnityTransportAddressing.Udp;
-            nucleusUnityTransport.ServerAddress = "127.0.0.1:4321";
+            nucleusUnityTransport.RemoteAddress = "127.0.0.1:4321";
 
             Assert.AreEqual(UnityTransportAddressing.Udp, unityTransportSockets.Addressing, "The addressing was not forwarded.");
-            Assert.AreEqual("127.0.0.1:4321", unityTransportSockets.ServerAddress, "The server address was not forwarded.");
+            Assert.AreEqual("127.0.0.1:4321", unityTransportSockets.RemoteAddress, "The remote address was not forwarded.");
         }
 
         /// <summary>
@@ -1466,11 +1673,19 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         /// <param name="unityTransportManager">The peer's transport manager.</param>
         /// <returns>The coroutine driving the wait.</returns>
-        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager)
+        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager) => EnableSimulatedLatency(unityTransportManager, SimulatedLatencyMilliseconds);
+
+        /// <summary>
+        /// Adds a peer's transports, then has them simulate a latency, before any of them starts.
+        /// </summary>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <param name="latencyMilliseconds">The latency to add to each send, in milliseconds.</param>
+        /// <returns>The coroutine driving the wait.</returns>
+        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager, uint latencyMilliseconds)
         {
             yield return WaitForTask(unityTransportManager.EnsureAddedAsync());
 
-            unityTransportManager.SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = SimulatedLatencyMilliseconds });
+            unityTransportManager.SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = latencyMilliseconds });
         }
 
         /// <summary>
@@ -1571,7 +1786,38 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <param name="sectionName">What the section does, as the failure names it.</param>
         /// <param name="frame">The measured frame, as the failure names it.</param>
         private static void AssertAllocatesNothing(TestDelegate section, string sectionName, int frame) =>
-            Assert.That(section, Is.Not.AllocatingGCMemory(), $"The transport allocated managed memory while {sectionName} in measured frame [{frame}].");
+            Assert.AreEqual(0, CountAllocations(section), $"The transport allocated managed memory while {sectionName} in measured frame [{frame}].");
+
+        /// <summary>
+        /// Counts the managed allocations a section makes on the calling thread.
+        /// </summary>
+        /// <param name="section">The section, which this runs once.</param>
+        /// <returns>How many allocation sample blocks the profiler recorded while the section ran.</returns>
+        /// <remarks>
+        /// This is <c>Is.AllocatingGCMemory</c> without its final step, which widens the recorder to every thread before it reads the count. Unity's
+        /// own background threads allocate about twice a second, so a section that happened to run at that moment would be blamed for their
+        /// allocations. Left filtered to the calling thread, the recorder counts only what the section itself allocates.
+        /// </remarks>
+        private static int CountAllocations(TestDelegate section)
+        {
+            Recorder recorder = Recorder.Get("GC.Alloc");
+
+            // The recorder was created enabled, so it captured its own creation; disabling it flushes that out before the section runs.
+            recorder.enabled = false;
+            recorder.FilterToCurrentThread();
+            recorder.enabled = true;
+
+            try
+            {
+                section();
+            }
+            finally
+            {
+                recorder.enabled = false;
+            }
+
+            return recorder.sampleBlockCount;
+        }
 
         /// <summary>
         /// Allocates one object, so the allocation case can check that its measurement detects allocations.
@@ -1722,6 +1968,26 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
+        /// Records the reason the local client's link went down.
+        /// </summary>
+        /// <param name="connectionStateChange">The change.</param>
+        private void OnClientLocalStateChanged(ConnectionStateChange connectionStateChange)
+        {
+            if (connectionStateChange.Invoker is Invoker.Client && connectionStateChange.Connection.LocalState is LocalConnectionState.Disconnected)
+                _clientDisconnectReason = connectionStateChange.DisconnectReason;
+        }
+
+        /// <summary>
+        /// Records the reason a remote client departed the server.
+        /// </summary>
+        /// <param name="connectionStateChange">The change.</param>
+        private void OnServerRemoteStateChanged(ConnectionStateChange connectionStateChange)
+        {
+            if (connectionStateChange.Connection.RemoteState is RemoteConnectionState.Disconnected)
+                _remoteDepartureReason = connectionStateChange.DisconnectReason;
+        }
+
+        /// <summary>
         /// Records the reason of a kick the client received.
         /// </summary>
         /// <param name="messageContext">The context the message arrived in.</param>
@@ -1739,8 +2005,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// Records the address of a client the filter was asked about, and refuses it.
         /// </summary>
         /// <param name="remoteAddress">Where the client connected from.</param>
+        /// <param name="connectPayload">The bytes the client sent with its request to connect.</param>
         /// <returns><see langword="false"/>, always.</returns>
-        private bool OnConnectingClientFiltered(string remoteAddress)
+        private bool OnConnectingClientFiltered(string remoteAddress, ReadOnlySpan<byte> connectPayload)
         {
             _filteredAddresses.Add(remoteAddress);
 
@@ -1782,7 +2049,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         {
             ushort port = ProbeFreePort();
 
-            serverCoreManager = NewPeer("UdpServer", port, serverAddress: null, out UnityTransportManager serverTransportManager);
+            serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
             clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out clientTransportManager);
 
             return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
@@ -1810,24 +2077,24 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         /// <param name="objectName">The name of the object.</param>
         /// <param name="port">The port the server listens on.</param>
-        /// <param name="serverAddress">The address the peer's client dials.</param>
+        /// <param name="remoteAddress">The address the peer's client dials.</param>
         /// <param name="unityTransportManager">The peer's transport manager.</param>
         /// <returns>The peer's core manager.</returns>
-        private UnityCoreManager NewPeer(string objectName, ushort port, string serverAddress, out UnityTransportManager unityTransportManager) =>
-            NewPeer(objectName, port, serverAddress, UnityTransportAddressing.Udp, secureCommonName: null, out unityTransportManager);
+        private UnityCoreManager NewPeer(string objectName, ushort port, string remoteAddress, out UnityTransportManager unityTransportManager) =>
+            NewPeer(objectName, port, remoteAddress, UnityTransportAddressing.Udp, secureCommonName: null, out unityTransportManager);
 
         /// <summary>
         /// Creates an active peer carrying a core manager, a transport manager and the test transport, owned by the case.
         /// </summary>
         /// <param name="objectName">The name of the object.</param>
         /// <param name="port">The port the server listens on.</param>
-        /// <param name="serverAddress">The address the peer's client dials.</param>
+        /// <param name="remoteAddress">The address the peer's client dials.</param>
         /// <param name="addressing">How the peer's server listens and its client dials.</param>
         /// <param name="secureCommonName">The common name the peer's client expects, which also gives its server the test certificate, or <see langword="null"/> for a plain peer.</param>
         /// <param name="unityTransportManager">The peer's transport manager.</param>
         /// <returns>The peer's core manager.</returns>
         /// <remarks>The transport's settings are read when its manager first adds it, so a case may still change them on the transport component.</remarks>
-        private UnityCoreManager NewPeer(string objectName, ushort port, string serverAddress, UnityTransportAddressing addressing, string secureCommonName, out UnityTransportManager unityTransportManager)
+        private UnityCoreManager NewPeer(string objectName, ushort port, string remoteAddress, UnityTransportAddressing addressing, string secureCommonName, out UnityTransportManager unityTransportManager)
         {
             GameObject peerObject = new(objectName);
             peerObject.SetActive(false);
@@ -1838,7 +2105,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             UnityTransportPlayTestTransport playTestTransport = peerObject.AddComponent<UnityTransportPlayTestTransport>();
             playTestTransport.Port = port;
-            playTestTransport.ServerAddress = serverAddress;
+            playTestTransport.RemoteAddress = remoteAddress;
             playTestTransport.Addressing = addressing;
 
             if (secureCommonName is not null)
@@ -2145,6 +2412,11 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         private readonly int _splitPacketBytes;
         /// <summary>
+        /// How many split reliable packets a burst sends each way: more pieces than one flush may queue in the smaller of the two drivers, so part of every
+        /// burst waits in the send queue.
+        /// </summary>
+        private readonly int _burstPacketCount;
+        /// <summary>
         /// The sender of every packet, rented from <see cref="ResettableObjectPool{T0}"/> and returned by <see cref="Release"/>.
         /// </summary>
         private Connection _senderConnection;
@@ -2171,11 +2443,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         private const int SplitPacketPieceCount = 3;
         /// <summary>
-        /// How many split reliable packets a burst sends each way: more pieces than one flush may queue in the driver, so part of every
-        /// burst waits in the send queue.
-        /// </summary>
-        private const int BurstPacketCount = UnityTransportSendQueue.ReliablePiecesPerFlush / SplitPacketPieceCount + 1;
-        /// <summary>
         /// The packets each receive collection has room for.
         /// </summary>
         private const int ReceivedPacketCapacity = 1024;
@@ -2194,6 +2461,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _clientSocket = clientSocket;
             _serverSendQueue = GetSendQueue(serverSocket);
             _clientSendQueue = GetSendQueue(clientSocket);
+            _burstPacketCount = Math.Min(_serverSendQueue.ReliablePiecesPerFlush, _clientSendQueue.ReliablePiecesPerFlush) / SplitPacketPieceCount + 1;
             _sendServerPacket = BindSocketMethod<SendPacketHandler>(serverSocket, "SendPacket");
             _sendClientPacket = BindSocketMethod<SendPacketHandler>(clientSocket, "SendPacket");
             _receiveServerPackets = BindSocketMethod<ReceivePacketsHandler>(serverSocket, "ReceivePackets");
@@ -2252,17 +2520,17 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Sends <see cref="BurstPacketCount"/> split reliable packets each way.
+        /// Sends <see cref="_burstPacketCount"/> split reliable packets each way.
         /// </summary>
         public void SendBurst()
         {
-            for (int i = 0; i < BurstPacketCount; i++)
+            for (int i = 0; i < _burstPacketCount; i++)
             {
                 _sendServerPacket(_serverSplitPacket);
                 _sendClientPacket(_clientSplitPacket);
             }
 
-            SentSplitPacketCount += BurstPacketCount;
+            SentSplitPacketCount += _burstPacketCount;
         }
 
         /// <summary>
@@ -2332,7 +2600,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         /// <param name="socket">The socket.</param>
         /// <returns>The queue.</returns>
-        private static UnityTransportSendQueue GetSendQueue(object socket) =>
+        public static UnityTransportSendQueue GetSendQueue(object socket) =>
             (UnityTransportSendQueue)socket.GetType().GetField("_sendQueue", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(socket);
 
         /// <summary>

@@ -35,8 +35,32 @@ namespace Nucleus.Integrations.UnityTransport
         /// Decides whether a client asking to connect may proceed, before the engine sees it.
         /// </summary>
         /// <param name="remoteAddress">Where the client connected from, as the driver reports it. Under Relay that is the Relay server, not the client.</param>
+        /// <param name="connectPayload">The bytes the client set in <see cref="ConnectPayload"/>, or an empty span when it set none. Valid only during the call.</param>
         /// <returns><see langword="true"/> to accept the client.</returns>
-        public delegate bool ConnectingClientFilterHandler(string remoteAddress);
+        public delegate bool ConnectingClientFilterHandler(string remoteAddress, ReadOnlySpan<byte> connectPayload);
+        /// <summary>
+        /// A message this transport's server or client handed Unity Transport was refused, and counted in
+        /// <see cref="RefusedReliableSendCount"/> or <see cref="RefusedUnreliableSendCount"/>.
+        /// </summary>
+        /// <remarks>
+        /// Raised on the network loop thread, from inside the send or the drain of waiting reliable bytes. A refused unreliable packet is
+        /// dropped, and <see cref="StatusCode.NetworkSendQueueFull"/> means the driver's send queue was full, usually because the game sends
+        /// more than the link carries. A refused reliable packet closes its link after the handlers return, so a handler still sees its
+        /// <see cref="Connection"/> connected, because the peers can no longer agree. A handler that stops the transport or drops the link
+        /// itself is respected, and the close is skipped. So does a link whose queue of waiting reliable bytes passed its cap, which reports
+        /// <see cref="StatusCode.NetworkSendQueueFull"/> too. A reliable packet that is merely queued behind a full window raises nothing,
+        /// and neither does a send to a link that is already gone, which is neither counted nor raised since the close is on its way.
+        /// A handler that throws is logged and does not break the send.
+        /// </remarks>
+        public event SendFailedHandler SendFailed;
+        /// <summary>
+        /// Handler for the <see cref="SendFailed"/> event.
+        /// </summary>
+        /// <param name="invoker">Which half of this transport was sending.</param>
+        /// <param name="connection">Who the packet was for: the client on a server, or the server's Connection on a client.</param>
+        /// <param name="channel">The channel it was sent on.</param>
+        /// <param name="statusCode">Unity Transport's reason for refusing it.</param>
+        public delegate void SendFailedHandler(Invoker invoker, Connection connection, Channel channel, StatusCode statusCode);
         /// <summary>
         /// The address and port a client connects to, such as <c>203.0.113.7:7777</c> or <c>[2001:db8::7]:7777</c>.
         /// </summary>
@@ -48,7 +72,19 @@ namespace Nucleus.Integrations.UnityTransport
         /// <see cref="RelayServerData"/>. A secure WebSocket client on WebGL connects to <see cref="ServerCommonName"/> and uses only the
         /// port of this. Read at the next client start.
         /// </remarks>
-        public string ServerAddress;
+        public string RemoteAddress;
+        /// <summary>
+        /// Optional bytes a client sends with its request to connect, which the server's <see cref="ConnectingClientFilter"/> reads before it
+        /// admits the client, such as a build version, a ticket or a password.
+        /// </summary>
+        /// <remarks>
+        /// <see langword="null"/> or empty sends none, and one longer than <see cref="MaximumConnectPayloadBytes"/> refuses the client's
+        /// start with a logged reason. Unity Transport carries it in the connection handshake, so it passes through UDP, WebSocket and
+        /// Relay alike. It travels in the clear unless the link is secure, the filter alone decides what it means, and a client that
+        /// asks again after a refusal sends it again. A client that joins its own peer's server in process sends none. Read at the next
+        /// client start, and set from code only.
+        /// </remarks>
+        public byte[] ConnectPayload;
         /// <summary>
         /// Which protocols a server listens on and a client dials.
         /// </summary>
@@ -57,6 +93,15 @@ namespace Nucleus.Integrations.UnityTransport
         /// meet. Read at the next start.
         /// </remarks>
         public UnityTransportAddressing Addressing;
+        /// <summary>
+        /// The URL path a WebSocket server accepts connections on and a WebSocket client dials, such as <c>/game</c>.
+        /// </summary>
+        /// <remarks>
+        /// <see langword="null"/> or empty means <c>/</c>, and a path without its leading slash gets one. Both peers of a game use the same
+        /// path. Applies to every WebSocket driver, including the WebSocket one under <see cref="UnityTransportAddressing.UdpAndWebSocket"/>,
+        /// and is ignored under <see cref="UnityTransportAddressing.Relay"/>, whose path the Relay server fixes. Read at the next start.
+        /// </remarks>
+        public string WebSocketPath = DefaultWebSocketPath;
         /// <summary>
         /// The Relay allocation under <see cref="UnityTransportAddressing.Relay"/>: the host's data on a host, the join data on a client.
         /// </summary>
@@ -71,9 +116,19 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         /// <remarks>
         /// Needed only by a Relay server that opens a migratable session, and set with <see cref="RelayServerData"/> by the game that
-        /// created the allocation. A peer that takes the session over sets both itself from the allocation the game creates for it.
+        /// created the allocation. A peer that takes the session over sets both itself from the allocation the game creates for it. A
+        /// Relay server whose session could not open for want of it opens the session once it is set.
         /// </remarks>
-        public string RelayJoinCode;
+        public string RelayJoinCode
+        {
+            get => _relayJoinCode;
+            set
+            {
+                _relayJoinCode = value;
+
+                RelayJoinCodeChanged?.Invoke(value);
+            }
+        }
         /// <summary>
         /// The server's certificate chain in PEM format, which with <see cref="ServerPrivateKeyPem"/> makes the server secure.
         /// </summary>
@@ -124,7 +179,13 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// How many unreliable sends Unity Transport has refused since this transport was added, each of which was dropped.
         /// </summary>
-        public int RefusedUnreliableSendCount { get; internal set; }
+        /// <remarks>Counted when <see cref="SendFailed"/> is raised, so a send to a link that is already gone is not.</remarks>
+        public int RefusedUnreliableSendCount { get; private set; }
+        /// <summary>
+        /// How many reliable sends Unity Transport refused since this transport was added, each of which closed its link.
+        /// </summary>
+        /// <remarks>Counted when <see cref="SendFailed"/> is raised, so a send to a link that is already gone is not, and one queued behind a full window is not either.</remarks>
+        public int RefusedReliableSendCount { get; private set; }
         /// <summary>
         /// The largest reliable packet the engine has handed this transport since it was added, in bytes.
         /// </summary>
@@ -140,7 +201,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <remarks>Cleared at each client start. Host migration reads it to tell a host that will not have this peer from one that never answered.</remarks>
         public bool IsLastConnectRefused { get; internal set; }
         /// <summary>
-        /// The launch-argument flag which sets <see cref="ServerAddress"/>.
+        /// The launch-argument flag which sets <see cref="RemoteAddress"/>.
         /// </summary>
         public const string AddressArgument = "address";
         /// <summary>
@@ -151,6 +212,20 @@ namespace Nucleus.Integrations.UnityTransport
         /// The <see cref="MaximumClientPacketBytes"/> that sets no limit.
         /// </summary>
         public const uint UnsetMaximumClientPacketBytes = 0;
+        /// <summary>
+        /// The most bytes <see cref="ConnectPayload"/> may hold.
+        /// </summary>
+        /// <remarks>Unity Transport sets no constant: the payload must fit a single message, whose room depends on the protocol, and 1300 bytes is what its documentation gives as safe on all of them.</remarks>
+        public const int MaximumConnectPayloadBytes = 1300;
+        /// <summary>
+        /// Raised when <see cref="RelayJoinCode"/> is set, which a Relay host migration waiting for it answers by opening its session.
+        /// </summary>
+        internal event RelayJoinCodeChangedHandler RelayJoinCodeChanged;
+        /// <summary>
+        /// Handler for the <see cref="RelayJoinCodeChanged"/> event.
+        /// </summary>
+        /// <param name="relayJoinCode">The join code that was set.</param>
+        internal delegate void RelayJoinCodeChangedHandler(string relayJoinCode);
         /// <summary>
         /// True when <see cref="RelayServerData"/> says the Relay connection runs over WebSocket.
         /// </summary>
@@ -173,6 +248,10 @@ namespace Nucleus.Integrations.UnityTransport
         internal static readonly bool IsWebGlPlayer = false;
 #endif
         /// <summary>
+        /// The <see cref="WebSocketPath"/> that Unity Transport uses unless told otherwise.
+        /// </summary>
+        public const string DefaultWebSocketPath = "/";
+        /// <summary>
         /// The name read as the IPv4 loopback address wherever an address is accepted; any other text that is not an IP address is a host name the driver looks up.
         /// </summary>
         internal const string LocalhostText = "localhost";
@@ -185,6 +264,36 @@ namespace Nucleus.Integrations.UnityTransport
         /// The initial value of <see cref="MaximumQueuedReliableBytes"/>, in bytes.
         /// </summary>
         internal const int DefaultMaximumQueuedReliableBytes = 64 * 1024 * 1024;
+        /// <summary>
+        /// The most a reliable packet waits before it is resent, in milliseconds, on a direct connection.
+        /// </summary>
+        /// <remarks>
+        /// Unity Transport resends every packet of the reliable window each time the resend time passes without an acknowledgement, and its
+        /// resend time follows the round trip only up to 200 ms. Once the round trip passes 200 ms the whole window is resent every 200 ms,
+        /// much of it already on its way, which fills the link with duplicates. This cap leaves room for a round trip well past that.
+        /// </remarks>
+        internal const int MaximumResendMilliseconds = 500;
+        /// <summary>
+        /// The most a reliable packet waits before it is resent, in milliseconds, under Relay.
+        /// </summary>
+        /// <remarks>A Relay server adds a hop to every round trip, so the cap is higher than <see cref="MaximumResendMilliseconds"/>.</remarks>
+        internal const int RelayMaximumResendMilliseconds = 750;
+        /// <summary>
+        /// The send and receive queue capacity of a client's driver, and the least of a server's, in packets.
+        /// </summary>
+        internal const int MinimumQueueCapacity = NetworkParameterConstants.SendQueueCapacity;
+        /// <summary>
+        /// How many packets of queue a server's driver gets for each connection it may hold.
+        /// </summary>
+        internal const int ServerQueuePacketsPerConnection = 4;
+        /// <summary>
+        /// The reason given to the game, and logged, when the Relay server refuses or times out the allocation.
+        /// </summary>
+        internal const string RelayAllocationInvalidText = "the Relay allocation is invalid, because it was refused or timed out";
+        /// <summary>
+        /// The join code of the host's Relay allocation, or <see langword="null"/> for none.
+        /// </summary>
+        private string _relayJoinCode;
         /// <summary>
         /// The conditions to simulate, or <see langword="null"/> for none.
         /// </summary>
@@ -266,6 +375,28 @@ namespace Nucleus.Integrations.UnityTransport
         /// <inheritdoc/>
         public override NetworkConditions? GetNetworkConditions() => _networkConditions;
 
+        /// <summary>
+        /// Reads Unity Transport's live status of the link carrying a Connection.
+        /// </summary>
+        /// <param name="connection">A remote client on this peer's server, or, for its link to the server, this peer's own client Connection or its server Connection.</param>
+        /// <param name="linkStatus">The status, when there is a link to read.</param>
+        /// <returns><see langword="true"/> when the Connection rides a driver's link that is connected; the host's own client, paired in process, has none.</returns>
+        /// <remarks>Reading it allocates nothing, but it walks the link's pipelines, so read it a few times a second rather than for every packet.</remarks>
+        public bool TryGetLinkStatus(Connection connection, out UnityTransportLinkStatus linkStatus)
+        {
+            linkStatus = default;
+
+            if (connection is null)
+                return false;
+
+            // A client's server Connection is the server socket's own. The host's own client is both of these Connections at once, and
+            // has no driver link on either side.
+            if (ClientSocket is not null && (connection == ClientSocket.Connection || connection == ServerSocket?.Connection))
+                return ClientSocket.TryGetLinkStatus(out linkStatus);
+
+            return ServerSocket is not null && ServerSocket.TryGetLinkStatus(connection, out linkStatus);
+        }
+
         /// <inheritdoc/>
         public override async Task ShutdownAsync()
         {
@@ -318,8 +449,11 @@ namespace Nucleus.Integrations.UnityTransport
             int maximumConnectAttempts = Math.Max(1, (int)(connectingTimeoutSeconds * 1000d / connectTimeoutMilliseconds));
             int disconnectTimeoutMilliseconds = (int)(connectedTimeoutSeconds * 1000d);
 
-            networkSettings.WithNetworkConfigParameters(connectTimeoutMS: connectTimeoutMilliseconds, maxConnectAttempts: maximumConnectAttempts, disconnectTimeoutMS: disconnectTimeoutMilliseconds);
-            networkSettings.WithReliableStageParameters(windowSize: ReliableWindowSize);
+            int queueCapacity = GetQueueCapacity(isServer);
+            int maximumResendMilliseconds = Addressing is UnityTransportAddressing.Relay ? RelayMaximumResendMilliseconds : MaximumResendMilliseconds;
+
+            networkSettings.WithNetworkConfigParameters(connectTimeoutMS: connectTimeoutMilliseconds, maxConnectAttempts: maximumConnectAttempts, disconnectTimeoutMS: disconnectTimeoutMilliseconds, receiveQueueCapacity: queueCapacity, sendQueueCapacity: queueCapacity);
+            networkSettings.WithReliableStageParameters(windowSize: ReliableWindowSize, maximumResendTime: maximumResendMilliseconds);
 
             if (IsSimulatingNetworkConditions)
             {
@@ -351,6 +485,9 @@ namespace Nucleus.Integrations.UnityTransport
                     networkSettings.WithSecureClientParameters(CaCertificatePem, ServerCommonName);
             }
 
+            if (isWebSocket && Addressing is not UnityTransportAddressing.Relay)
+                networkSettings.WithWebSocketParameters(GetWebSocketPath());
+
 #if !UNITY_WEBGL || UNITY_EDITOR
             if (!isWebSocket)
                 driver = NetworkDriver.Create(new UDPNetworkInterface(), networkSettings);
@@ -364,6 +501,58 @@ namespace Nucleus.Integrations.UnityTransport
             unreliablePipeline = NetworkPipeline.Null;
 
             return NetworkParameterConstants.MaxMessageSize - driver.MaxHeaderSize(reliablePipeline);
+        }
+
+        /// <summary>
+        /// Gets how many packets each of a driver's send and receive queues holds.
+        /// </summary>
+        /// <param name="isServer">True for a server's driver, which serves many clients, false for a client's.</param>
+        /// <returns>
+        /// <see cref="MinimumQueueCapacity"/> for a client, and for a server the larger of that and <see cref="ServerQueuePacketsPerConnection"/>
+        /// packets for each of <see cref="ServerConfiguration.MaximumConnections"/>.
+        /// </returns>
+        /// <remarks>A server with no connection limit counts as having no connections, so it gets the minimum.</remarks>
+        internal int GetQueueCapacity(bool isServer)
+        {
+            if (!isServer)
+                return MinimumQueueCapacity;
+
+            long serverCapacity = (long)ServerConfiguration.MaximumConnections * ServerQueuePacketsPerConnection;
+
+            return (int)Math.Clamp(serverCapacity, MinimumQueueCapacity, int.MaxValue / 2);
+        }
+
+        /// <summary>
+        /// Checks that <see cref="WebSocketPath"/> fits what Unity Transport stores, which is checked when a WebSocket driver is about to be created.
+        /// </summary>
+        /// <param name="isWebSocket">True when the driver to create speaks WebSocket directly, which is never the case under Relay.</param>
+        /// <returns><see langword="true"/> when no driver needs the path or it fits, otherwise <see langword="false"/> after logging why.</returns>
+        internal bool IsWebSocketPathValid(bool isWebSocket)
+        {
+            if (!isWebSocket || Addressing is UnityTransportAddressing.Relay)
+                return true;
+
+            string webSocketPath = GetWebSocketPath();
+            int pathBytes = System.Text.Encoding.UTF8.GetByteCount(webSocketPath);
+
+            if (pathBytes <= FixedString128Bytes.UTF8MaxLengthInBytes)
+                return true;
+
+            Logger<UnityTransportSockets>.LogError($"[{nameof(WebSocketPath)}] holds [{pathBytes}] bytes and Unity Transport keeps at most [{FixedString128Bytes.UTF8MaxLengthInBytes}], so the transport cannot start.");
+
+            return false;
+        }
+
+        /// <summary>
+        /// Gets <see cref="WebSocketPath"/> as Unity Transport accepts it.
+        /// </summary>
+        /// <returns>The path, <see cref="DefaultWebSocketPath"/> when none is set, and always with a leading slash.</returns>
+        private string GetWebSocketPath()
+        {
+            if (string.IsNullOrEmpty(WebSocketPath))
+                return DefaultWebSocketPath;
+
+            return WebSocketPath[0] == '/' ? WebSocketPath : $"/{WebSocketPath}";
         }
 
         /// <summary>
@@ -400,9 +589,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="localConnectionState">The state to move to.</param>
         /// <param name="connection">The role's Connection.</param>
         /// <returns><see langword="true"/> when the role is in that state afterwards.</returns>
-        internal static bool ChangeLocalState(TransportManager transportManager, Invoker invoker, LocalConnectionState localConnectionState, Connection connection)
+        /// <param name="disconnectReason">Why the link went down, for a change to Disconnected, or <see langword="null"/> for none.</param>
+        internal static bool ChangeLocalState(TransportManager transportManager, Invoker invoker, LocalConnectionState localConnectionState, Connection connection, string disconnectReason = null)
         {
-            ConnectionStateChangeResult connectionStateChangeResult = transportManager.ChangeLocalConnectionState(invoker, localConnectionState, connection);
+            ConnectionStateChangeResult connectionStateChangeResult = transportManager.ChangeLocalConnectionState(invoker, localConnectionState, connection, disconnectReason);
 
             if (connectionStateChangeResult is ConnectionStateChangeResult.Success or ConnectionStateChangeResult.AlreadyInState)
                 return true;
@@ -418,7 +608,8 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="transportManager">The socket's TransportManager.</param>
         /// <param name="invoker">The role to move.</param>
         /// <param name="connection">The role's Connection.</param>
-        internal static void ChangeLocalStateToDisconnected(TransportManager transportManager, Invoker invoker, Connection connection)
+        /// <param name="disconnectReason">Why the link went down, given to the game with the final change, or <see langword="null"/> for none.</param>
+        internal static void ChangeLocalStateToDisconnected(TransportManager transportManager, Invoker invoker, Connection connection, string disconnectReason = null)
         {
             if (connection.LocalState is LocalConnectionState.Disconnected)
                 return;
@@ -427,8 +618,25 @@ namespace Nucleus.Integrations.UnityTransport
             if (connection.LocalState is LocalConnectionState.Connected)
                 ChangeLocalState(transportManager, invoker, LocalConnectionState.Disconnecting, connection);
 
-            ChangeLocalState(transportManager, invoker, LocalConnectionState.Disconnected, connection);
+            ChangeLocalState(transportManager, invoker, LocalConnectionState.Disconnected, connection, disconnectReason);
         }
+
+        /// <summary>
+        /// Gets the plain-words reason a link closed from the other end or from a timeout, which is also what the game is told.
+        /// </summary>
+        /// <param name="disconnectReason">The reason the driver reported.</param>
+        /// <returns>The text, or <see langword="null"/> when the driver's reason has none.</returns>
+        /// <remarks>The texts are constants, so a close allocates no string.</remarks>
+        internal static string GetCloseText(DisconnectReason disconnectReason) => disconnectReason switch
+        {
+            DisconnectReason.Timeout => "nothing heard within the connected timeout",
+            DisconnectReason.MaxConnectionAttempts => "the server never answered within the connecting timeout",
+            DisconnectReason.ClosedByRemote => "closed by the other end (on a client: kicked, refused, server full or server stopped)",
+            DisconnectReason.AuthenticationFailure => "DTLS or TLS authentication failed",
+            DisconnectReason.ProtocolError => "Unity Transport protocol error",
+            DisconnectReason.HostNotFound => "host name not found",
+            _ => null
+        };
 
         /// <summary>
         /// Logs why a link closed from the other end or from a timeout.
@@ -438,18 +646,8 @@ namespace Nucleus.Integrations.UnityTransport
         /// <remarks>Only closes this peer did not ask for are logged, so a deliberate stop stays quiet.</remarks>
         internal static void LogClosed(string subject, DisconnectReason disconnectReason)
         {
-            string text = disconnectReason switch
-            {
-                DisconnectReason.Timeout => "nothing heard within the connected timeout",
-                DisconnectReason.MaxConnectionAttempts => "the server never answered within the connecting timeout",
-                DisconnectReason.ClosedByRemote => "closed by the other end (on a client: kicked, refused, server full or server stopped)",
-                DisconnectReason.AuthenticationFailure => "DTLS or TLS authentication failed",
-                DisconnectReason.ProtocolError => "Unity Transport protocol error",
-                DisconnectReason.HostNotFound => "host name not found",
-                _ => string.Empty
-            };
-
-            string ending = text.Length == 0 ? "." : $" {text}.";
+            string text = GetCloseText(disconnectReason);
+            string ending = text is null ? "." : $" {text}.";
 
             Logger<UnityTransportSockets>.LogInformation($"{subject} closed: [{disconnectReason}]{ending}");
         }
@@ -488,7 +686,7 @@ namespace Nucleus.Integrations.UnityTransport
             base.OnApplyCommandLineArguments(commandLineArguments);
 
             if (commandLineArguments.TryGetValue(AddressArgument, out string address))
-                ServerAddress = address;
+                RemoteAddress = address;
 
             if (!commandLineArguments.TryGetValue(AddressingArgument, out string addressingText))
                 return;
@@ -497,6 +695,34 @@ namespace Nucleus.Integrations.UnityTransport
                 Addressing = addressing;
             else
                 Logger<UnityTransportSockets>.LogError($"The launch argument [{AddressingArgument}] value [{addressingText}] is not one of [{string.Join(", ", Enum.GetNames(typeof(UnityTransportAddressing)))}].");
+        }
+
+        /// <summary>
+        /// Counts a packet Unity Transport refused and raises <see cref="SendFailed"/>, keeping a handler that throws from breaking the send it was raised from.
+        /// </summary>
+        /// <param name="invoker">Which half of this transport was sending.</param>
+        /// <param name="connection">Who the packet was for.</param>
+        /// <param name="channel">The channel it was sent on.</param>
+        /// <param name="statusCode">Unity Transport's reason for refusing it.</param>
+        /// <remarks>A reason that says the link is already gone is neither counted nor raised, because the driver's report of the close is on its way.</remarks>
+        internal void NotifySendFailed(Invoker invoker, Connection connection, Channel channel, StatusCode statusCode)
+        {
+            if (statusCode is StatusCode.NetworkIdMismatch or StatusCode.NetworkVersionMismatch or StatusCode.NetworkStateMismatch)
+                return;
+
+            if (channel is Channel.Reliable)
+                RefusedReliableSendCount++;
+            else
+                RefusedUnreliableSendCount++;
+
+            try
+            {
+                SendFailed?.Invoke(invoker, connection, channel, statusCode);
+            }
+            catch (Exception exception)
+            {
+                Logger<UnityTransportSockets>.LogError($"A [{nameof(SendFailed)}] handler threw: [{exception}].");
+            }
         }
 
         /// <summary>

@@ -1,4 +1,3 @@
-#if NUCLEUS_UNITY_TRANSPORT
 namespace Nucleus.Integrations.UnityTransport
 {
     /// <summary>
@@ -26,4 +25,3 @@ namespace Nucleus.Integrations.UnityTransport
         Relay
     }
 }
-#endif

@@ -16,7 +16,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <summary>
         /// The address and port the peer's client dials.
         /// </summary>
-        public string ServerAddress;
+        public string RemoteAddress;
         /// <summary>
         /// The port the peer's server listens on.
         /// </summary>
@@ -25,6 +25,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// How the peer's server listens and its client dials.
         /// </summary>
         public UnityTransportAddressing Addressing;
+        /// <summary>
+        /// The URL path the peer's WebSocket server accepts connections on and its WebSocket client dials.
+        /// </summary>
+        public string WebSocketPath = UnityTransportSockets.DefaultWebSocketPath;
         /// <summary>
         /// The Relay data the peer uses under <see cref="UnityTransportAddressing.Relay"/>, or <see langword="null"/> for none.
         /// </summary>
@@ -52,8 +56,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         {
             UnityTransportSockets unityTransportSockets = (UnityTransportSockets)await coreManager.TransportManager.AddTransportAsync<UnityTransportSockets>();
 
-            unityTransportSockets.ServerAddress = ServerAddress;
+            unityTransportSockets.RemoteAddress = RemoteAddress;
             unityTransportSockets.Addressing = Addressing;
+            unityTransportSockets.WebSocketPath = WebSocketPath;
             unityTransportSockets.RelayServerData = RelayServerData;
             unityTransportSockets.ServerCertificatePem = ServerCertificatePem;
             unityTransportSockets.ServerPrivateKeyPem = ServerPrivateKeyPem;

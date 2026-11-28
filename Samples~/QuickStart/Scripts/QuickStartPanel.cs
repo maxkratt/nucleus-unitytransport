@@ -13,7 +13,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
     /// </summary>
     /// <remarks>
     /// Joining is two properties and one call: <see cref="NucleusUnityTransport.Addressing"/> picks the protocol,
-    /// <see cref="NucleusUnityTransport.ServerAddress"/> names the server, and <see cref="UnityTransportManager.StartClientAsync()"/>
+    /// <see cref="NucleusUnityTransport.RemoteAddress"/> names the server, and <see cref="UnityTransportManager.StartClientAsync()"/>
     /// dials it. A WebGL build joins over WebSocket, the only protocol a browser has.
     /// </remarks>
     [DisallowMultipleComponent]
@@ -45,9 +45,9 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
         /// </summary>
         private readonly string[] _protocolLabels = new[] { "UDP", "WebSocket", "UDP + WebSocket" };
         /// <summary>
-        /// The server address as typed into the panel.
+        /// The remote address as typed into the panel.
         /// </summary>
-        private string _serverAddressText = string.Empty;
+        private string _remoteAddressText = string.Empty;
         /// <summary>
         /// The bound transport manager, watched for this peer's connections connecting or stopping.
         /// </summary>
@@ -100,7 +100,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
                 return;
             }
 
-            _serverAddressText = _nucleusUnityTransport.ServerAddress;
+            _remoteAddressText = _nucleusUnityTransport.RemoteAddress;
             _protocolIndex = _nucleusUnityTransport.Addressing is UnityTransportAddressing.Relay ? (int)UnityTransportAddressing.Udp : (int)_nucleusUnityTransport.Addressing;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -151,8 +151,8 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
                 Server();
 #endif
 
-            GUILayout.Label("Server address (IP or host:port)");
-            _serverAddressText = GUILayout.TextField(_serverAddressText);
+            GUILayout.Label("Remote address (IP or host:port)");
+            _remoteAddressText = GUILayout.TextField(_remoteAddressText);
 
             if (GUILayout.Button("Join"))
                 Join();
@@ -189,17 +189,17 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
         /// </summary>
         private async void Join()
         {
-            string serverAddress = _serverAddressText.Trim();
+            string remoteAddress = _remoteAddressText.Trim();
 
-            if (serverAddress.Length == 0)
+            if (remoteAddress.Length == 0)
             {
-                Debug.LogWarning($"[{nameof(QuickStartPanel)}] has no server address to join; type an IP address or host name, with a port if it is not the default.");
+                Debug.LogWarning($"[{nameof(QuickStartPanel)}] has no remote address to join; type an IP address or host name, with a port if it is not the default.");
 
                 return;
             }
 
             _nucleusUnityTransport.Addressing = (UnityTransportAddressing)_protocolIndex;
-            _nucleusUnityTransport.ServerAddress = serverAddress;
+            _nucleusUnityTransport.RemoteAddress = remoteAddress;
             _isStarted = true;
             _isServer = false;
             _hasConnected = false;
