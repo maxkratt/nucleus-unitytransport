@@ -18,7 +18,7 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 2800000, guid: 9344ac9c1b5a4c37959fafac0a58efc0, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Hover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
@@ -48,20 +48,20 @@ MonoBehaviour:
       m_ScaledBackgrounds: []
       m_TextColor: {r: 0, g: 0, b: 0, a: 1}
     m_Border:
-      m_Left: 16
-      m_Right: 16
-      m_Top: 16
-      m_Bottom: 16
+      m_Left: 7
+      m_Right: 7
+      m_Top: 7
+      m_Bottom: 7
     m_Margin:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
     m_Padding:
-      m_Left: 26
-      m_Right: 26
-      m_Top: 22
-      m_Bottom: 24
+      m_Left: 1
+      m_Right: 1
+      m_Top: 1
+      m_Bottom: 1
     m_Overflow:
       m_Left: 0
       m_Right: 0
@@ -70,7 +70,7 @@ MonoBehaviour:
     m_Font: {fileID: 0}
     m_FontSize: 0
     m_FontStyle: 0
-    m_Alignment: 1
+    m_Alignment: 0
     m_WordWrap: 0
     m_RichText: 1
     m_TextClipping: 1
@@ -88,57 +88,57 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Hover:
       m_Background: {fileID: 2800000, guid: f68f6ab4373341309b8cf92965c31df0, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Active:
       m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Focused:
       m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnNormal:
       m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnHover:
       m_Background: {fileID: 2800000, guid: f68f6ab4373341309b8cf92965c31df0, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnActive:
       m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnFocused:
       m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Border:
-      m_Left: 16
-      m_Right: 16
-      m_Top: 16
-      m_Bottom: 16
-    m_Margin:
-      m_Left: 4
-      m_Right: 4
+      m_Left: 5
+      m_Right: 5
       m_Top: 5
       m_Bottom: 5
+    m_Margin:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 4
+      m_Bottom: 4
     m_Padding:
-      m_Left: 16
-      m_Right: 16
-      m_Top: 10
-      m_Bottom: 10
+      m_Left: 14
+      m_Right: 14
+      m_Top: 8
+      m_Bottom: 9
     m_Overflow:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 15
+    m_FontSize: 14
     m_FontStyle: 1
     m_Alignment: 4
     m_WordWrap: 0
@@ -228,35 +228,35 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_Hover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_Active:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_Focused:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_OnNormal:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_OnHover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_OnActive:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_OnFocused:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_Border:
       m_Left: 0
       m_Right: 0
@@ -278,9 +278,9 @@ MonoBehaviour:
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 15
+    m_FontSize: 14
     m_FontStyle: 0
-    m_Alignment: 4
+    m_Alignment: 0
     m_WordWrap: 1
     m_RichText: 1
     m_TextClipping: 1
@@ -298,49 +298,49 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 2800000, guid: 36a036b4cee84b4b9928245d4f37b00c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Hover:
-      m_Background: {fileID: 2800000, guid: d1c25a822bf94836903d30c783a06889, type: 3}
+      m_Background: {fileID: 2800000, guid: 36a036b4cee84b4b9928245d4f37b00c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Active:
       m_Background: {fileID: 2800000, guid: d1c25a822bf94836903d30c783a06889, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Focused:
       m_Background: {fileID: 2800000, guid: d1c25a822bf94836903d30c783a06889, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnNormal:
       m_Background: {fileID: 2800000, guid: 36a036b4cee84b4b9928245d4f37b00c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnHover:
-      m_Background: {fileID: 0}
+      m_Background: {fileID: 2800000, guid: 36a036b4cee84b4b9928245d4f37b00c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnActive:
-      m_Background: {fileID: 0}
+      m_Background: {fileID: 2800000, guid: d1c25a822bf94836903d30c783a06889, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnFocused:
       m_Background: {fileID: 2800000, guid: d1c25a822bf94836903d30c783a06889, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Border:
-      m_Left: 16
-      m_Right: 16
-      m_Top: 16
-      m_Bottom: 16
+      m_Left: 5
+      m_Right: 5
+      m_Top: 5
+      m_Bottom: 5
     m_Margin:
-      m_Left: 4
-      m_Right: 4
+      m_Left: 0
+      m_Right: 0
       m_Top: 4
       m_Bottom: 4
     m_Padding:
-      m_Left: 12
-      m_Right: 12
-      m_Top: 9
+      m_Left: 10
+      m_Right: 10
+      m_Top: 8
       m_Bottom: 9
     m_Overflow:
       m_Left: 0
@@ -348,7 +348,7 @@ MonoBehaviour:
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 15
+    m_FontSize: 14
     m_FontStyle: 0
     m_Alignment: 3
     m_WordWrap: 0
@@ -1098,10 +1098,10 @@ MonoBehaviour:
       m_ScaledBackgrounds: []
       m_TextColor: {r: 0, g: 0, b: 0, a: 1}
     m_Border:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
+      m_Left: 3
+      m_Right: 3
+      m_Top: 3
+      m_Bottom: 3
     m_Margin:
       m_Left: 6
       m_Right: 0
@@ -1168,10 +1168,10 @@ MonoBehaviour:
       m_ScaledBackgrounds: []
       m_TextColor: {r: 0, g: 0, b: 0, a: 1}
     m_Border:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
+      m_Left: 3
+      m_Right: 3
+      m_Top: 3
+      m_Bottom: 3
     m_Margin:
       m_Left: 0
       m_Right: 0
@@ -1625,57 +1625,57 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 2800000, guid: 2bcf32b9ee034e08a281817b03a85f17, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_Hover:
       m_Background: {fileID: 2800000, guid: 44cb52f0ba614987959ea57c69a08291, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Active:
       m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Focused:
       m_Background: {fileID: 2800000, guid: 2bcf32b9ee034e08a281817b03a85f17, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_OnNormal:
-      m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnHover:
-      m_Background: {fileID: 2800000, guid: f68f6ab4373341309b8cf92965c31df0, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnActive:
-      m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnFocused:
-      m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_Border:
-      m_Left: 16
-      m_Right: 16
-      m_Top: 16
-      m_Bottom: 16
-    m_Margin:
-      m_Left: 4
-      m_Right: 4
+      m_Left: 5
+      m_Right: 5
       m_Top: 5
       m_Bottom: 5
+    m_Margin:
+      m_Left: 0
+      m_Right: 4
+      m_Top: 4
+      m_Bottom: 4
     m_Padding:
-      m_Left: 6
-      m_Right: 6
-      m_Top: 10
-      m_Bottom: 10
+      m_Left: 3
+      m_Right: 3
+      m_Top: 7
+      m_Bottom: 8
     m_Overflow:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 14
+    m_FontSize: 12
     m_FontStyle: 1
     m_Alignment: 4
     m_WordWrap: 0
@@ -1694,57 +1694,57 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 2800000, guid: 2bcf32b9ee034e08a281817b03a85f17, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_Hover:
       m_Background: {fileID: 2800000, guid: 44cb52f0ba614987959ea57c69a08291, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Active:
       m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Focused:
       m_Background: {fileID: 2800000, guid: 2bcf32b9ee034e08a281817b03a85f17, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_OnNormal:
-      m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnHover:
-      m_Background: {fileID: 2800000, guid: f68f6ab4373341309b8cf92965c31df0, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnActive:
-      m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnFocused:
-      m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_Border:
-      m_Left: 16
-      m_Right: 16
-      m_Top: 16
-      m_Bottom: 16
-    m_Margin:
-      m_Left: 4
-      m_Right: 4
+      m_Left: 5
+      m_Right: 5
       m_Top: 5
       m_Bottom: 5
+    m_Margin:
+      m_Left: 0
+      m_Right: 4
+      m_Top: 4
+      m_Bottom: 4
     m_Padding:
-      m_Left: 6
-      m_Right: 6
-      m_Top: 10
-      m_Bottom: 10
+      m_Left: 3
+      m_Right: 3
+      m_Top: 7
+      m_Bottom: 8
     m_Overflow:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 14
+    m_FontSize: 12
     m_FontStyle: 1
     m_Alignment: 4
     m_WordWrap: 0
@@ -1763,57 +1763,57 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 2800000, guid: 2bcf32b9ee034e08a281817b03a85f17, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_Hover:
       m_Background: {fileID: 2800000, guid: 44cb52f0ba614987959ea57c69a08291, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Active:
       m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Focused:
       m_Background: {fileID: 2800000, guid: 2bcf32b9ee034e08a281817b03a85f17, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
     m_OnNormal:
-      m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnHover:
-      m_Background: {fileID: 2800000, guid: f68f6ab4373341309b8cf92965c31df0, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnActive:
-      m_Background: {fileID: 2800000, guid: a1afd43f166544d6b791fce9a920b26c, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_OnFocused:
-      m_Background: {fileID: 2800000, guid: 955ed5f8c209427787601b4aa74d2572, type: 3}
+      m_Background: {fileID: 2800000, guid: cb428998e490443583e92f4c9ba66ece, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.06, g: 0.07, b: 0.08, a: 1}
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_Border:
-      m_Left: 16
-      m_Right: 16
-      m_Top: 16
-      m_Bottom: 16
-    m_Margin:
-      m_Left: 4
-      m_Right: 4
+      m_Left: 5
+      m_Right: 5
       m_Top: 5
       m_Bottom: 5
+    m_Margin:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 4
+      m_Bottom: 4
     m_Padding:
-      m_Left: 6
-      m_Right: 6
-      m_Top: 10
-      m_Bottom: 10
+      m_Left: 3
+      m_Right: 3
+      m_Top: 7
+      m_Bottom: 8
     m_Overflow:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 14
+    m_FontSize: 12
     m_FontStyle: 1
     m_Alignment: 4
     m_WordWrap: 0
@@ -1832,60 +1832,60 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.7, g: 0.83, b: 0.52, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Hover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Active:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Focused:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnNormal:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnHover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnActive:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_OnFocused:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_Border:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Margin:
-      m_Left: 4
-      m_Right: 4
+      m_Left: 0
+      m_Right: 0
       m_Top: 0
-      m_Bottom: 8
+      m_Bottom: 0
     m_Padding:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
     m_Overflow:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 19
+    m_FontSize: 16
     m_FontStyle: 1
-    m_Alignment: 4
-    m_WordWrap: 1
+    m_Alignment: 3
+    m_WordWrap: 0
     m_RichText: 1
     m_TextClipping: 1
     m_ImagePosition: 0
@@ -1901,49 +1901,49 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 2800000, guid: 20fb0fd5e2904ddd955eceb2371fbf2b, type: 3}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.94, g: 0.95, b: 0.96, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_Hover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_Active:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_Focused:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_OnNormal:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_OnHover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_OnActive:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_OnFocused:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
     m_Border:
-      m_Left: 8
-      m_Right: 8
-      m_Top: 8
-      m_Bottom: 8
+      m_Left: 5
+      m_Right: 5
+      m_Top: 5
+      m_Bottom: 5
     m_Margin:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Padding:
-      m_Left: 10
-      m_Right: 10
-      m_Top: 5
+      m_Left: 9
+      m_Right: 9
+      m_Top: 4
       m_Bottom: 5
     m_Overflow:
       m_Left: 0
@@ -1951,7 +1951,7 @@ MonoBehaviour:
       m_Top: 0
       m_Bottom: 0
     m_Font: {fileID: 0}
-    m_FontSize: 14
+    m_FontSize: 13
     m_FontStyle: 1
     m_Alignment: 4
     m_WordWrap: 0
@@ -1966,76 +1966,7 @@ MonoBehaviour:
     m_StretchWidth: 1
     m_StretchHeight: 0
     m_IsSDF: 0
-  - m_Name: DividerLeft
-    m_Normal:
-      m_Background: {fileID: 2800000, guid: 94a8a58fe5314cd8a1a5d7ee06414ff4, type: 3}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_Hover:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_Active:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_Focused:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_OnNormal:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_OnHover:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_OnActive:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_OnFocused:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0, g: 0, b: 0, a: 1}
-    m_Border:
-      m_Left: 4
-      m_Right: 24
-      m_Top: 0
-      m_Bottom: 0
-    m_Margin:
-      m_Left: 0
-      m_Right: 0
-      m_Top: 8
-      m_Bottom: 4
-    m_Padding:
-      m_Left: 0
-      m_Right: 0
-      m_Top: 0
-      m_Bottom: 0
-    m_Overflow:
-      m_Left: 0
-      m_Right: 0
-      m_Top: 0
-      m_Bottom: 0
-    m_Font: {fileID: 0}
-    m_FontSize: 0
-    m_FontStyle: 0
-    m_Alignment: 0
-    m_WordWrap: 0
-    m_RichText: 1
-    m_TextClipping: 0
-    m_ImagePosition: 0
-    m_ContentOffset: {x: 0, y: 0}
-    m_ContentSpacing: 1
-    m_FixedWidth: 0
-    m_FixedHeight: 18
-    m_ImageIsTopAligned: 0
-    m_StretchWidth: 1
-    m_StretchHeight: 0
-    m_IsSDF: 0
-  - m_Name: DividerRight
+  - m_Name: Divider
     m_Normal:
       m_Background: {fileID: 2800000, guid: bacd89806d0943549f967572bdfec81b, type: 3}
       m_ScaledBackgrounds: []
@@ -2069,15 +2000,15 @@ MonoBehaviour:
       m_ScaledBackgrounds: []
       m_TextColor: {r: 0, g: 0, b: 0, a: 1}
     m_Border:
-      m_Left: 24
-      m_Right: 4
+      m_Left: 0
+      m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Margin:
-      m_Left: 0
+      m_Left: 4
       m_Right: 0
-      m_Top: 8
-      m_Bottom: 4
+      m_Top: 6
+      m_Bottom: 0
     m_Padding:
       m_Left: 0
       m_Right: 0
@@ -2108,7 +2039,145 @@ MonoBehaviour:
     m_Normal:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_Hover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_Active:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_Focused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_OnNormal:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_OnHover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_OnActive:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_OnFocused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.373, g: 0.408, b: 0.451, a: 1}
+    m_Border:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Margin:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 6
+      m_Bottom: 0
+    m_Padding:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Overflow:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Font: {fileID: 0}
+    m_FontSize: 12
+    m_FontStyle: 1
+    m_Alignment: 3
+    m_WordWrap: 0
+    m_RichText: 1
+    m_TextClipping: 1
+    m_ImagePosition: 0
+    m_ContentOffset: {x: 0, y: 0}
+    m_ContentSpacing: 1
+    m_FixedWidth: 0
+    m_FixedHeight: 18
+    m_ImageIsTopAligned: 0
+    m_StretchWidth: 0
+    m_StretchHeight: 0
+    m_IsSDF: 0
+  - m_Name: Row
+    m_Normal:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Hover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Active:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Focused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnNormal:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnHover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnActive:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnFocused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Border:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Margin:
+      m_Left: 0
+      m_Right: 6
+      m_Top: 2
+      m_Bottom: 2
+    m_Padding:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Overflow:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Font: {fileID: 0}
+    m_FontSize: 14
+    m_FontStyle: 0
+    m_Alignment: 3
+    m_WordWrap: 0
+    m_RichText: 1
+    m_TextClipping: 1
+    m_ImagePosition: 0
+    m_ContentOffset: {x: 0, y: 0}
+    m_ContentSpacing: 1
+    m_FixedWidth: 0
+    m_FixedHeight: 0
+    m_ImageIsTopAligned: 0
+    m_StretchWidth: 0
+    m_StretchHeight: 0
+    m_IsSDF: 0
+  - m_Name: Badge
+    m_Normal:
+      m_Background: {fileID: 2800000, guid: 91393641b6c94d9fbc0971c87e2f2cbc, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.102, g: 0.337, b: 0.722, a: 1}
     m_Hover:
       m_Background: {fileID: 0}
       m_ScaledBackgrounds: []
@@ -2138,20 +2207,227 @@ MonoBehaviour:
       m_ScaledBackgrounds: []
       m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
     m_Border:
+      m_Left: 4
+      m_Right: 4
+      m_Top: 4
+      m_Bottom: 4
+    m_Margin:
+      m_Left: 4
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Padding:
+      m_Left: 7
+      m_Right: 7
+      m_Top: 3
+      m_Bottom: 4
+    m_Overflow:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Font: {fileID: 0}
+    m_FontSize: 11
+    m_FontStyle: 1
+    m_Alignment: 4
+    m_WordWrap: 0
+    m_RichText: 1
+    m_TextClipping: 1
+    m_ImagePosition: 0
+    m_ContentOffset: {x: 0, y: 0}
+    m_ContentSpacing: 1
+    m_FixedWidth: 0
+    m_FixedHeight: 0
+    m_ImageIsTopAligned: 0
+    m_StretchWidth: 0
+    m_StretchHeight: 0
+    m_IsSDF: 0
+  - m_Name: PanelHeader
+    m_Normal:
+      m_Background: {fileID: 2800000, guid: 7ce7a85ed7cf4d74a4ccdac7bec98a3f, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Hover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Active:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Focused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnNormal:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnHover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnActive:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnFocused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Border:
+      m_Left: 6
+      m_Right: 6
+      m_Top: 6
+      m_Bottom: 2
+    m_Margin:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Padding:
+      m_Left: 14
+      m_Right: 14
+      m_Top: 11
+      m_Bottom: 11
+    m_Overflow:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Font: {fileID: 0}
+    m_FontSize: 0
+    m_FontStyle: 0
+    m_Alignment: 3
+    m_WordWrap: 0
+    m_RichText: 1
+    m_TextClipping: 1
+    m_ImagePosition: 0
+    m_ContentOffset: {x: 0, y: 0}
+    m_ContentSpacing: 1
+    m_FixedWidth: 0
+    m_FixedHeight: 0
+    m_ImageIsTopAligned: 0
+    m_StretchWidth: 1
+    m_StretchHeight: 0
+    m_IsSDF: 0
+  - m_Name: PanelBody
+    m_Normal:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Hover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Active:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Focused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnNormal:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnHover:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnActive:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_OnFocused:
+      m_Background: {fileID: 0}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
+    m_Border:
       m_Left: 0
       m_Right: 0
       m_Top: 0
       m_Bottom: 0
     m_Margin:
-      m_Left: 8
-      m_Right: 8
-      m_Top: 4
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
       m_Bottom: 0
     m_Padding:
-      m_Left: 4
-      m_Right: 4
+      m_Left: 14
+      m_Right: 14
+      m_Top: 10
+      m_Bottom: 12
+    m_Overflow:
+      m_Left: 0
+      m_Right: 0
+      m_Top: 0
+      m_Bottom: 0
+    m_Font: {fileID: 0}
+    m_FontSize: 0
+    m_FontStyle: 0
+    m_Alignment: 3
+    m_WordWrap: 0
+    m_RichText: 1
+    m_TextClipping: 1
+    m_ImagePosition: 0
+    m_ContentOffset: {x: 0, y: 0}
+    m_ContentSpacing: 1
+    m_FixedWidth: 0
+    m_FixedHeight: 0
+    m_ImageIsTopAligned: 0
+    m_StretchWidth: 1
+    m_StretchHeight: 0
+    m_IsSDF: 0
+  - m_Name: ButtonPrimary
+    m_Normal:
+      m_Background: {fileID: 2800000, guid: 80b9b41edda248abb838eb9b39bb931a, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_Hover:
+      m_Background: {fileID: 2800000, guid: 506531d9b1c64d6e9ddd5110ba57f190, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_Active:
+      m_Background: {fileID: 2800000, guid: b55884afb942478dae15a05ae6ca8a70, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_Focused:
+      m_Background: {fileID: 2800000, guid: 80b9b41edda248abb838eb9b39bb931a, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_OnNormal:
+      m_Background: {fileID: 2800000, guid: 80b9b41edda248abb838eb9b39bb931a, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_OnHover:
+      m_Background: {fileID: 2800000, guid: 506531d9b1c64d6e9ddd5110ba57f190, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_OnActive:
+      m_Background: {fileID: 2800000, guid: b55884afb942478dae15a05ae6ca8a70, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_OnFocused:
+      m_Background: {fileID: 2800000, guid: 80b9b41edda248abb838eb9b39bb931a, type: 3}
+      m_ScaledBackgrounds: []
+      m_TextColor: {r: 1, g: 1, b: 1, a: 1}
+    m_Border:
+      m_Left: 5
+      m_Right: 5
+      m_Top: 5
+      m_Bottom: 5
+    m_Margin:
+      m_Left: 0
+      m_Right: 0
       m_Top: 4
       m_Bottom: 4
+    m_Padding:
+      m_Left: 14
+      m_Right: 14
+      m_Top: 8
+      m_Bottom: 9
     m_Overflow:
       m_Left: 0
       m_Right: 0
@@ -2170,150 +2446,12 @@ MonoBehaviour:
     m_FixedWidth: 0
     m_FixedHeight: 0
     m_ImageIsTopAligned: 0
-    m_StretchWidth: 0
-    m_StretchHeight: 0
-    m_IsSDF: 0
-  - m_Name: Row
-    m_Normal:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.92, b: 0.93, a: 1}
-    m_Hover:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_Active:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_Focused:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnNormal:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnHover:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnActive:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnFocused:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_Border:
-      m_Left: 0
-      m_Right: 0
-      m_Top: 0
-      m_Bottom: 0
-    m_Margin:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
-    m_Padding:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
-    m_Overflow:
-      m_Left: 0
-      m_Right: 0
-      m_Top: 0
-      m_Bottom: 0
-    m_Font: {fileID: 0}
-    m_FontSize: 15
-    m_FontStyle: 0
-    m_Alignment: 3
-    m_WordWrap: 0
-    m_RichText: 1
-    m_TextClipping: 1
-    m_ImagePosition: 0
-    m_ContentOffset: {x: 0, y: 0}
-    m_ContentSpacing: 1
-    m_FixedWidth: 0
-    m_FixedHeight: 0
-    m_ImageIsTopAligned: 0
-    m_StretchWidth: 0
-    m_StretchHeight: 0
-    m_IsSDF: 0
-  - m_Name: Badge
-    m_Normal:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.7, g: 0.83, b: 0.52, a: 1}
-    m_Hover:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_Active:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_Focused:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnNormal:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnHover:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnActive:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_OnFocused:
-      m_Background: {fileID: 0}
-      m_ScaledBackgrounds: []
-      m_TextColor: {r: 0.9, g: 0.9, b: 0.9, a: 1}
-    m_Border:
-      m_Left: 0
-      m_Right: 0
-      m_Top: 0
-      m_Bottom: 0
-    m_Margin:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
-    m_Padding:
-      m_Left: 4
-      m_Right: 4
-      m_Top: 4
-      m_Bottom: 4
-    m_Overflow:
-      m_Left: 0
-      m_Right: 0
-      m_Top: 0
-      m_Bottom: 0
-    m_Font: {fileID: 0}
-    m_FontSize: 12
-    m_FontStyle: 1
-    m_Alignment: 5
-    m_WordWrap: 0
-    m_RichText: 1
-    m_TextClipping: 1
-    m_ImagePosition: 0
-    m_ContentOffset: {x: 0, y: 0}
-    m_ContentSpacing: 1
-    m_FixedWidth: 0
-    m_FixedHeight: 0
-    m_ImageIsTopAligned: 0
-    m_StretchWidth: 0
+    m_StretchWidth: 1
     m_StretchHeight: 0
     m_IsSDF: 0
   m_Settings:
     m_DoubleClickSelectsWord: 1
     m_TripleClickSelectsLine: 1
-    m_CursorColor: {r: 1, g: 1, b: 1, a: 1}
+    m_CursorColor: {r: 0.114, g: 0.129, b: 0.153, a: 1}
     m_CursorFlashSpeed: -1
-    m_SelectionColor: {r: 0.55, g: 0.75, b: 0.45, a: 0.6}
+    m_SelectionColor: {r: 0.102, g: 0.451, b: 0.91, a: 0.3}

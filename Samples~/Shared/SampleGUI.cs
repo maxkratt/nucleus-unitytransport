@@ -16,17 +16,25 @@ namespace Nucleus.Integrations.UnityTransport.Samples
         /// </summary>
         private const string TitleStyleName = "Title";
         /// <summary>
+        /// The skin style of the strip across a panel's top that holds its title.
+        /// </summary>
+        private const string PanelHeaderStyleName = "PanelHeader";
+        /// <summary>
+        /// The skin style of the area under a panel's header that holds everything else the panel draws.
+        /// </summary>
+        private const string PanelBodyStyleName = "PanelBody";
+        /// <summary>
+        /// The skin style of a panel's main action button.
+        /// </summary>
+        private const string PrimaryButtonStyleName = "ButtonPrimary";
+        /// <summary>
         /// The skin style a section heading's text draws with.
         /// </summary>
         private const string SectionStyleName = "Section";
         /// <summary>
-        /// The skin style of the divider left of a section heading.
+        /// The skin style of the rule drawn after a section heading.
         /// </summary>
-        private const string DividerLeftStyleName = "DividerLeft";
-        /// <summary>
-        /// The skin style of the divider right of a section heading.
-        /// </summary>
-        private const string DividerRightStyleName = "DividerRight";
+        private const string DividerStyleName = "Divider";
         /// <summary>
         /// The skin style a row's or a field's label draws with, left aligned.
         /// </summary>
@@ -61,8 +69,8 @@ namespace Nucleus.Integrations.UnityTransport.Samples
         private const float RowButtonWidth = 90f;
 
         /// <summary>
-        /// Starts a panel at the screen's top left: sets the skin, opens the panel's box and draws its title. Close it with
-        /// <see cref="EndPanel"/>.
+        /// Starts a panel at the screen's top left: sets the skin, opens the panel's box, draws its title in the header strip and
+        /// opens the body under it. Close it with <see cref="EndPanel"/>.
         /// </summary>
         /// <param name="guiSkin">The skin the panel draws with, or <see langword="null"/> for Unity's default look.</param>
         /// <param name="width">The panel's width, in pixels.</param>
@@ -72,7 +80,12 @@ namespace Nucleus.Integrations.UnityTransport.Samples
             GUI.skin = guiSkin;
             GUILayout.BeginArea(new(PanelInset, PanelInset, width, Screen.height - PanelInset * 2f));
             GUILayout.BeginVertical(GUI.skin.box);
+
+            GUILayout.BeginHorizontal(GUI.skin.FindStyle(PanelHeaderStyleName) ?? GUIStyle.none);
             GUILayout.Label(title, GUI.skin.FindStyle(TitleStyleName) ?? GUI.skin.label);
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginVertical(GUI.skin.FindStyle(PanelBodyStyleName) ?? GUIStyle.none);
         }
 
         /// <summary>
@@ -81,26 +94,29 @@ namespace Nucleus.Integrations.UnityTransport.Samples
         public static void EndPanel()
         {
             GUILayout.EndVertical();
+            GUILayout.EndVertical();
             GUILayout.EndArea();
         }
 
         /// <summary>
-        /// Draws a section heading between two dividers.
+        /// Draws a panel's main action as a button that stands out from the others.
+        /// </summary>
+        /// <param name="text">The button's text.</param>
+        /// <returns><see langword="true"/> when the button was clicked this pass.</returns>
+        public static bool PrimaryButton(string text) => GUILayout.Button(text, GUI.skin.FindStyle(PrimaryButtonStyleName) ?? GUI.skin.button);
+
+        /// <summary>
+        /// Draws a section heading followed by a rule to the panel's edge.
         /// </summary>
         /// <param name="heading">The heading's text.</param>
         public static void Section(string heading)
         {
-            GUIStyle dividerLeftStyle = GUI.skin.FindStyle(DividerLeftStyleName);
-            GUIStyle dividerRightStyle = GUI.skin.FindStyle(DividerRightStyleName);
+            GUIStyle dividerStyle = GUI.skin.FindStyle(DividerStyleName);
             GUILayout.BeginHorizontal();
-
-            if (dividerLeftStyle is not null)
-                GUILayout.Box(GUIContent.none, dividerLeftStyle);
-
             GUILayout.Label(heading, GUI.skin.FindStyle(SectionStyleName) ?? GUI.skin.label);
 
-            if (dividerRightStyle is not null)
-                GUILayout.Box(GUIContent.none, dividerRightStyle);
+            if (dividerStyle is not null)
+                GUILayout.Box(GUIContent.none, dividerStyle);
 
             GUILayout.EndHorizontal();
         }
@@ -155,7 +171,15 @@ namespace Nucleus.Integrations.UnityTransport.Samples
             GUILayout.FlexibleSpace();
 
             if (badge is not null)
-                GUILayout.Label(badge, GUI.skin.FindStyle(BadgeStyleName) ?? GUI.skin.label, GUILayout.Height(rowHeight));
+            {
+                // The badge keeps its own height and is centred on the name the same way the avatar is, so a skin can give it a
+                // background without stretching it to the row.
+                GUILayout.BeginVertical(GUILayout.Height(rowHeight + nameMargin.top + nameMargin.bottom));
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(badge, GUI.skin.FindStyle(BadgeStyleName) ?? GUI.skin.label);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndVertical();
+            }
 
             bool isClicked = buttonText is not null && GUILayout.Button(buttonText, GUILayout.Width(RowButtonWidth));
             GUILayout.EndHorizontal();

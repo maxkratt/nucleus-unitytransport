@@ -1,5 +1,22 @@
 # Changelog
 
+## Nucleus Unity Transport 0.7.0
+- Added `UnityTransportSockets.ConnectPayload`: up to 1,300 bytes a client sends when it connects (a build version, a ticket). Works over UDP, WebSocket and Relay. Under Relay every client has the Relay server's address, so this is how you tell them apart.
+- `ConnectingClientFilter` now takes the payload as a second argument: `bool (string remoteAddress, ReadOnlySpan<byte> connectPayload)`.
+- `Connection.RemoteAddress` and the filter's address no longer include the port. IPv6 addresses are bare.
+- Renamed `ServerAddress` to `RemoteAddress`.
+- Added `UnityTransportSockets.SendFailed`, raised when Unity Transport refuses a packet, and `RefusedReliableSendCount`. A refused reliable packet closes the link.
+- Added `UnityTransportSockets.TryGetLinkStatus`, returning a `UnityTransportLinkStatus` with round trip times (latest, smoothed, min, max, deviation), reliable packets sent, received, resent, dropped and duplicated, and reliable bytes waiting. There is no packet loss figure: the unreliable channel has no sequence numbers to count from. The inspector shows a client's link while playing.
+- `ConnectionStateChange.DisconnectReason` now says why a link closed: on a client that lost its link, on the server for each client that left, and when a server stops on its own.
+- Under Relay, a client drops its link as soon as the allocation goes invalid instead of waiting for the timeout.
+- Reliable resends wait up to 500 ms (750 ms under Relay), up from Unity Transport's 200 ms. Links with long round trips were resending their whole window.
+- Server send and receive queues scale with Maximum Connections: the larger of 512 or four per connection. Reliable pieces use at most half the send queue per flush, which keeps unreliable messages from getting stuck behind a reliable burst.
+- Added `WebSocketPath` on `UnityTransportSockets` and `NucleusUnityTransport`. Defaults to `/`.
+- Host migration: a Relay server whose join code is set after it starts opens its session once the code is set.
+- `NucleusUnityTransport` still compiles without `com.unity.transport`; starting it throws an exception saying the package is missing.
+- Added the Ban List sample: kick, ban and blacklist by address, and show a banned client the reason.
+- New skin for the sample panels.
+
 ## Nucleus Unity Transport 0.6.0
 Requires Nucleus 0.6.0.
 - Added host migration (Nucleus Pro). Put `UnityTransportHostMigration` next to `NucleusUnityTransport` and the session moves to a new host through a Newfarm directory when the old one leaves. Over UDP or WebSocket the host advertises its Hosted Address and port. Under Relay it advertises its join code (`NucleusUnityTransport.RelayJoinCode`), and the game provides `RelayAllocator` and `RelayJoiner`; the transport still never calls Unity Services. Not available on WebGL, since the directory is UDP only.

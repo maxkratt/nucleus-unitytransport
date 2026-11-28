@@ -144,7 +144,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
             GUILayout.Label("Protocol");
             _protocolIndex = GUILayout.Toolbar(_protocolIndex, _protocolLabels);
 
-            if (GUILayout.Button("Host"))
+            if (SampleGUI.PrimaryButton("Host"))
                 Host();
 
             if (GUILayout.Button("Server"))

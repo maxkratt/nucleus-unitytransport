@@ -341,7 +341,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             _protocolIndex = GUILayout.Toolbar(_protocolIndex, _protocolLabels);
 #endif
 
-            if (GUILayout.Button("Create lobby"))
+            if (SampleGUI.PrimaryButton("Create lobby"))
                 CreateLobby();
 
             GUILayout.Label("Lobby code");
@@ -366,7 +366,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                 // Not assigned back, so the code can be selected and copied but not changed.
                 GUILayout.TextField(_lobby.LobbyCode);
 
-                if (GUILayout.Button("Copy lobby code"))
+                if (SampleGUI.PrimaryButton("Copy lobby code"))
                     GUIUtility.systemCopyBuffer = _lobby.LobbyCode;
             }
 

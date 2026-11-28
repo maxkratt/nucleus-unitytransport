@@ -186,7 +186,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         /// </summary>
         private void DrawStart()
         {
-            if (GUILayout.Button("Host"))
+            if (SampleGUI.PrimaryButton("Host"))
                 Host();
 
             SampleGUI.Section("Join");

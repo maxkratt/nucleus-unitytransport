@@ -186,7 +186,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
                     // Not assigned back, so the code can be selected and copied but not changed.
                     GUILayout.TextField(_hostedJoinCode);
 
-                    if (GUILayout.Button("Copy join code"))
+                    if (SampleGUI.PrimaryButton("Copy join code"))
                         GUIUtility.systemCopyBuffer = _hostedJoinCode;
                 }
 
@@ -207,7 +207,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
             _protocolIndex = GUILayout.Toolbar(_protocolIndex, _protocolLabels);
 #endif
 
-            if (GUILayout.Button("Host"))
+            if (SampleGUI.PrimaryButton("Host"))
                 Host();
 
             GUILayout.Label("Join code");
