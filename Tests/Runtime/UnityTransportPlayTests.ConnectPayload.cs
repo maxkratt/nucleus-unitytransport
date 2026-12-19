@@ -15,11 +15,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
     public partial class UnityTransportPlayTests
     {
         /// <summary>
-        /// The bytes the connect payload cases send, which the filter admits and refuses by.
-        /// </summary>
-        private static readonly byte[] PayloadBytes = { 7, 0, 255, 42, 1 };
-
-        /// <summary>
         /// The bytes of connect payloads the filter was given, in order.
         /// </summary>
         private readonly List<byte[]> _filteredPayloads = new();
@@ -28,6 +23,11 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The payload <see cref="OnConnectingClientFilteredByPayload"/> admits, and refuses any other.
         /// </summary>
         private byte[] _expectedConnectPayload;
+
+        /// <summary>
+        /// The bytes the connect payload cases send, which the filter admits and refuses by.
+        /// </summary>
+        private static readonly byte[] PayloadBytes = { 7, 0, 255, 42, 1 };
 
         /// <summary>
         /// A client's connect payload reaches the server's filter whole, over UDP and WebSocket, and a client the filter admits by it is

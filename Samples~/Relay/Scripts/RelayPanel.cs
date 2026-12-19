@@ -68,7 +68,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
         /// </summary>
         private string _hostedJoinCode = string.Empty;
         /// <summary>
-        /// The bound transport manager, watched for this peer's connections connecting or stopping.
+        /// The linked transport manager, watched for this peer's connections connecting or stopping.
         /// </summary>
         private TransportManager _transportManager;
         /// <summary>
@@ -123,9 +123,9 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
         /// </summary>
         private void Awake()
         {
-            if (_unityTransportManager == null || _nucleusUnityTransport == null || NucleusUnity.BoundCoreManager is null)
+            if (_unityTransportManager == null || _nucleusUnityTransport == null || NucleusUnity.CoreManager is null)
             {
-                Debug.LogError($"[{nameof(RelayPanel)}] needs its [{nameof(UnityTransportManager)}] and [{nameof(NucleusUnityTransport)}] set, and a bound CoreManager.");
+                Debug.LogError($"[{nameof(RelayPanel)}] needs its [{nameof(UnityTransportManager)}] and [{nameof(NucleusUnityTransport)}] set, and a linked CoreManager.");
                 enabled = false;
 
                 return;
@@ -136,7 +136,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
             _protocolIndex = 1;
 #endif
 
-            _transportManager = NucleusUnity.BoundCoreManager.TransportManager;
+            _transportManager = NucleusUnity.CoreManager.TransportManager;
             _transportManager.ConnectionLocalStateChanged += OnConnectionLocalStateChanged;
         }
 
@@ -159,7 +159,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
         /// </summary>
         private void OnGUI()
         {
-            SampleGUI.BeginPanel(_guiSkin, 364f, "Relay");
+            SampleGUI.StartPanel(_guiSkin, 364f, "Relay");
             GUILayout.Label(_statusText);
 
             if (_isSignInFailed)
@@ -172,7 +172,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
                     SignIn();
 
                 GUI.enabled = true;
-                SampleGUI.EndPanel();
+                SampleGUI.StopPanel();
 
                 return;
             }
@@ -193,7 +193,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
                 if (GUILayout.Button("Leave"))
                     Leave();
 
-                SampleGUI.EndPanel();
+                SampleGUI.StopPanel();
 
                 return;
             }
@@ -217,7 +217,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
                 Join();
 
             GUI.enabled = true;
-            SampleGUI.EndPanel();
+            SampleGUI.StopPanel();
         }
 
         /// <summary>
@@ -413,7 +413,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
             if (!_isStarted)
                 return;
 
-            if (connectionStateChange.Invoker is Invoker.Server)
+            if (connectionStateChange.NetworkRole is NetworkRole.Server)
             {
                 if (connectionStateChange.Connection.LocalState is LocalConnectionState.Disconnected)
                     Leave("The server stopped. The Relay allocation may have expired.");
@@ -421,7 +421,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.Relay
                 return;
             }
 
-            if (_isServer || connectionStateChange.Invoker is not Invoker.Client)
+            if (_isServer || connectionStateChange.NetworkRole is not NetworkRole.Client)
                 return;
 
             switch (connectionStateChange.Connection.LocalState)

@@ -22,7 +22,7 @@ namespace Nucleus.Integrations.UnityTransport
     /// set <see cref="NucleusUnityTransport.RelayJoinCode"/> plays on without a session, and opens it the moment the join code is set.
     /// The directory is reached over UDP, so a WebGL player has no host migration.
     /// Sessions need Nucleus Pro. This compiles in both editions, but with a Free <c>Nucleus.dll</c>
-    /// <see cref="Nucleus.Managers.Server.ServerManager.IsHostMigrationAvailable"/> reads <see langword="false"/> and every session call
+    /// <see cref="Nucleus.Managers.Server.ServerManager.IsHostMigrationAvailableInEdition"/> reads <see langword="false"/> and every session call
     /// returns <see langword="false"/>.
     /// </remarks>
     [RequireComponent(typeof(NucleusUnityTransport))]
@@ -145,7 +145,7 @@ namespace Nucleus.Integrations.UnityTransport
         {
             base.OnSessionOpenFailed(sessionOpenResult);
 
-            if (sessionOpenResult is not SessionOpenResult.ServerAddressUnavailable || _unityTransportSockets is not { Addressing: UnityTransportAddressing.Relay })
+            if (sessionOpenResult is not SessionOpenResult.HostedCredentialUnavailable || _unityTransportSockets is not { Addressing: UnityTransportAddressing.Relay })
                 return;
 
             if (string.IsNullOrEmpty(_unityTransportSockets.RelayJoinCode))

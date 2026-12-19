@@ -45,13 +45,25 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// </summary>
         private string _linkRowText = string.Empty;
         /// <summary>
+        /// The fill of the version pill: a dark wash that reads on any tint.
+        /// </summary>
+        private static readonly Color StatusPillColor = new(0f, 0f, 0f, 0.25f);
+        /// <summary>
+        /// The status dot while the transport is running.
+        /// </summary>
+        private static readonly Color RunningColor = new(0.35f, 0.75f, 0.4f);
+        /// <summary>
+        /// The status dot while the transport is idle.
+        /// </summary>
+        private static readonly Color IdleColor = new(0.55f, 0.55f, 0.55f);
+        /// <summary>
         /// The version of Unity Transport this package is built against, shown in the status box.
         /// </summary>
         private const string UnityTransportVersionText = "Unity Transport 6.6.0";
         /// <summary>
-        /// The bytes in one kibibyte, the unit the client packet limit is entered in.
+        /// The bytes in one kilobyte (1,024 bytes), the unit the client packet limit is entered in.
         /// </summary>
-        private const uint KibibyteBytes = 1024U;
+        private const uint KilobyteBytes = 1024U;
         /// <summary>
         /// The session key prefix that records whether each section is expanded, followed by the section's title.
         /// </summary>
@@ -104,18 +116,6 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// How often, in seconds, the status box and the server row are refreshed while playing.
         /// </summary>
         private const double RuntimeRefreshIntervalSeconds = 0.25d;
-        /// <summary>
-        /// The fill of the version pill: a dark wash that reads on any tint.
-        /// </summary>
-        private static readonly Color StatusPillColor = new(0f, 0f, 0f, 0.25f);
-        /// <summary>
-        /// The status dot while the transport is running.
-        /// </summary>
-        private static readonly Color RunningColor = new(0.35f, 0.75f, 0.4f);
-        /// <summary>
-        /// The status dot while the transport is idle.
-        /// </summary>
-        private static readonly Color IdleColor = new(0.55f, 0.55f, 0.55f);
 
         /// <inheritdoc/>
         public override void OnInspectorGUI()
@@ -168,7 +168,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         private void OnPlayModeStateChanged(PlayModeStateChange playModeStateChange)
         {
             RefreshStatus();
-            RefreshRuntime();
+            RefreshServerRow();
             Repaint();
         }
 
@@ -184,7 +184,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             _nextRuntimeRefreshTime = EditorApplication.timeSinceStartup + RuntimeRefreshIntervalSeconds;
 
             RefreshStatus();
-            RefreshRuntime();
+            RefreshServerRow();
             Repaint();
         }
 
@@ -335,10 +335,10 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             EditorGUILayout.PropertyField(maximumConnectionsSerializedProperty);
 
             // Corrected only while the selection agrees, so one object's value is never written over the others.
-            if (!maximumConnectionsSerializedProperty.hasMultipleDifferentValues && maximumConnectionsSerializedProperty.uintValue < NucleusUnityTransport.MinimumMaximumConnections)
-                maximumConnectionsSerializedProperty.uintValue = NucleusUnityTransport.MinimumMaximumConnections;
+            if (!maximumConnectionsSerializedProperty.hasMultipleDifferentValues && maximumConnectionsSerializedProperty.uintValue < NucleusUnityTransport.MaximumConnectionsFloor)
+                maximumConnectionsSerializedProperty.uintValue = NucleusUnityTransport.MaximumConnectionsFloor;
 
-            DrawKibibyteField(serializedObject.FindProperty("_maximumClientPacketBytes"), "Maximum Client Packet", "KiB");
+            DrawKilobyteField(serializedObject.FindProperty("_maximumClientPacketBytes"), "Maximum Client Packet", "KiB");
         }
 
         /// <summary>
@@ -366,7 +366,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// <summary>
         /// Reads how clients reach this peer's server, for the row under the status box.
         /// </summary>
-        private void RefreshRuntime()
+        private void RefreshServerRow()
         {
             _serverRowLabel = string.Empty;
             _serverRowText = string.Empty;
@@ -391,7 +391,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             }
 
             // Clients need this machine's public IP address, which only the network knows, so only the port is shown.
-            ushort port = unityTransportSockets.Configuration.Port;
+            ushort port = unityTransportSockets.Configuration.ServerPort;
             string protocolText = unityTransportSockets.Addressing switch
             {
                 UnityTransportAddressing.WebSocket => "WebSocket",
@@ -496,12 +496,12 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         }
 
         /// <summary>
-        /// Draws a byte count entered in kibibytes, with its unit at the right of the field.
+        /// Draws a byte count entered in kilobytes, with its unit at the right of the field.
         /// </summary>
         /// <param name="bytesSerializedProperty">The <see cref="uint"/> property holding the count in bytes.</param>
         /// <param name="label">The label, used in place of the property's name.</param>
         /// <param name="unit">The unit, such as "KiB".</param>
-        private static void DrawKibibyteField(SerializedProperty bytesSerializedProperty, string label, string unit)
+        private static void DrawKilobyteField(SerializedProperty bytesSerializedProperty, string label, string unit)
         {
             Rect rowRect = EditorGUILayout.GetControlRect();
 
@@ -510,12 +510,12 @@ namespace Nucleus.Integrations.UnityTransport.Editor
                 EditorGUI.BeginChangeCheck();
                 EditorGUI.showMixedValue = bytesSerializedProperty.hasMultipleDifferentValues;
 
-                long kibibytes = EditorGUI.LongField(rowRect, propertyScope.content, bytesSerializedProperty.uintValue / KibibyteBytes);
+                long kilobytes = EditorGUI.LongField(rowRect, propertyScope.content, bytesSerializedProperty.uintValue / KilobyteBytes);
 
                 EditorGUI.showMixedValue = false;
 
                 if (EditorGUI.EndChangeCheck())
-                    bytesSerializedProperty.uintValue = (uint)Math.Clamp(kibibytes, 0L, uint.MaxValue / KibibyteBytes) * KibibyteBytes;
+                    bytesSerializedProperty.uintValue = (uint)Math.Clamp(kilobytes, 0L, uint.MaxValue / KilobyteBytes) * KilobyteBytes;
             }
 
             DrawUnit(rowRect, unit);

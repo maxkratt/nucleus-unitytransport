@@ -96,7 +96,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitForTask(hostingTask);
 
             Assert.AreEqual(SessionHostResult.Success, hostingTask.Result, "The session host could not start hosting.");
-            Assert.IsTrue(hostSessionHost.IsHostingLinkUp, "The session host is hosting but its server is not up.");
+            Assert.IsTrue(hostSessionHost.IsHosting, "The session host is hosting but its server is not up.");
             Assert.AreEqual($"{LoopbackAddress}:{port}", hostSessionHost.HostedCredential, "The session host did not name its address and port.");
             Assert.AreEqual(UnityTransportSessionHost.AddressAdapterTag, hostSessionHost.AdapterTag, "An address was not filed with addresses.");
 
@@ -105,14 +105,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitForTask(joiningTask, JoinWaitSeconds);
 
             Assert.AreEqual(SessionHostResult.Success, joiningTask.Result, $"The second peer could not join [{hostSessionHost.HostedCredential}].");
-            Assert.IsTrue(joinerSessionHost.IsJoinedLinkUp, "The join succeeded but the second peer's link is not up.");
+            Assert.IsTrue(joinerSessionHost.IsJoined, "The join succeeded but the second peer's link is not up.");
             Assert.IsTrue(IsClientAuthenticated(joinerCoreManager), "The join succeeded before the second peer was admitted.");
 
             yield return WaitForTask(joinerSessionHost.LeaveAsync());
-            Assert.IsFalse(joinerSessionHost.IsJoinedLinkUp, "The second peer's link stayed up after it left.");
+            Assert.IsFalse(joinerSessionHost.IsJoined, "The second peer's link stayed up after it left.");
 
             yield return WaitForTask(hostSessionHost.StopHostingAsync());
-            Assert.IsFalse(hostSessionHost.IsHostingLinkUp, "The server stayed up after hosting stopped.");
+            Assert.IsFalse(hostSessionHost.IsHosting, "The server stayed up after hosting stopped.");
             Assert.IsFalse(hostCoreManager.CoreManager.TransportManager.IsServerStarted, "The host's server was still started after hosting stopped.");
             Assert.AreEqual(string.Empty, hostSessionHost.HostedCredential, "A peer that stopped hosting still named where it hosts.");
         }
@@ -153,7 +153,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             float unansweredMilliseconds = (Time.realtimeSinceStartup - startedSeconds) * 1000f;
 
             Assert.AreEqual(1, _filteredAddresses.Count, "The host's filter was not asked about the joiner exactly once.");
-            Assert.AreEqual(SessionHostResult.CredentialUnreachable, refusedTask.Result, "A join the host refused was not reported as the host's credential being unreachable.");
+            Assert.AreEqual(SessionHostResult.CredentialRefused, refusedTask.Result, "A join the host refused was not reported as the host's credential being unreachable.");
             Assert.AreEqual(SessionHostResult.LocalFailure, unansweredTask.Result, "A join nothing answered was blamed on the host.");
             Assert.Less(unansweredMilliseconds, UnansweredJoinTimeoutMilliseconds + UnansweredJoinSlackMilliseconds, "A join nothing answered waited well past its budget.");
             Assert.AreEqual(ConfiguredConnectingTimeoutSeconds, joinerSockets.Configuration.ConnectingTimeoutSeconds, "The join's budget was left on the transport.");
@@ -209,7 +209,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(SessionHostResult.LocalFailure, noAllocatorTask.Result, "Hosting under Relay without an allocation callback did not fail locally.");
             Assert.AreEqual(SessionHostResult.LocalFailure, noJoinerTask.Result, "Joining under Relay without a join callback did not fail locally.");
             Assert.AreEqual(SessionHostResult.LocalFailure, throwingJoinTask.Result, "A join callback that threw was blamed on the host.");
-            Assert.AreEqual(SessionHostResult.CredentialUnreachable, unknownJoinCodeTask.Result, "A join code that leads nowhere was not reported as unreachable.");
+            Assert.AreEqual(SessionHostResult.CredentialRefused, unknownJoinCodeTask.Result, "A join code that leads nowhere was not reported as unreachable.");
 
             unityTransportSessionHost.RelayAllocator = OnRelayAllocated;
             Task<SessionHostResult> hostingTask = unityTransportSessionHost.StartHostingAsync(SessionHostTimeoutMilliseconds);
@@ -242,7 +242,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             UnityCoreManager hostCoreManager = NewHostMigrationPeer("UdpHost", directoryPort, hostPort, hostPort, out UnityTransportManager hostTransportManager, out UnityTransportHostMigration hostHostMigration);
 
-            if (!hostCoreManager.CoreManager.ServerManager.IsHostMigrationAvailable)
+            if (!hostCoreManager.CoreManager.ServerManager.IsHostMigrationAvailableInEdition)
                 Assert.Ignore("Host migration needs Nucleus Pro.");
 
             UnityCoreManager firstSurvivorCoreManager = NewHostMigrationPeer("UdpFirstSurvivor", directoryPort, firstSurvivorPort, hostPort, out UnityTransportManager firstSurvivorTransportManager, out UnityTransportHostMigration firstSurvivorHostMigration);
@@ -257,8 +257,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             try
             {
                 yield return WaitForTask(hostTransportManager.StartServerAsync());
-                yield return WaitUntil(() => hostHostMigration.Migration.State is NewfarmMigrationState.Hosting);
-                Assert.AreEqual(NewfarmMigrationState.Hosting, hostHostMigration.Migration.State, "The host never opened a session with the directory.");
+                yield return WaitUntil(() => hostHostMigration.Migration.State is NewfarmHostMigrationState.Hosting);
+                Assert.AreEqual(NewfarmHostMigrationState.Hosting, hostHostMigration.Migration.State, "The host never opened a session with the directory.");
 
                 ulong sessionId = hostHostMigration.SessionId;
 
@@ -277,15 +277,15 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 LogAssert.ignoreFailingMessages = false;
             }
 
-            bool isFirstPromoted = firstSurvivorHostMigration.Migration.State is NewfarmMigrationState.Hosting;
+            bool isFirstPromoted = firstSurvivorHostMigration.Migration.State is NewfarmHostMigrationState.Hosting;
             UnityTransportHostMigration promotedHostMigration = isFirstPromoted ? firstSurvivorHostMigration : secondSurvivorHostMigration;
             UnityTransportHostMigration rejoinedHostMigration = isFirstPromoted ? secondSurvivorHostMigration : firstSurvivorHostMigration;
             UnityCoreManager rejoinedCoreManager = isFirstPromoted ? secondSurvivorCoreManager : firstSurvivorCoreManager;
             UnityTransportManager rejoinedTransportManager = isFirstPromoted ? secondSurvivorTransportManager : firstSurvivorTransportManager;
             ushort promotedPort = isFirstPromoted ? firstSurvivorPort : secondSurvivorPort;
 
-            Assert.AreEqual(NewfarmMigrationState.Hosting, promotedHostMigration.Migration.State, $"No survivor was promoted: the first is [{firstSurvivorHostMigration.Migration.State}], the second [{secondSurvivorHostMigration.Migration.State}].");
-            Assert.AreEqual(NewfarmMigrationState.Playing, rejoinedHostMigration.Migration.State, "The other survivor is not playing in the session.");
+            Assert.AreEqual(NewfarmHostMigrationState.Hosting, promotedHostMigration.Migration.State, $"No survivor was promoted: the first is [{firstSurvivorHostMigration.Migration.State}], the second [{secondSurvivorHostMigration.Migration.State}].");
+            Assert.AreEqual(NewfarmHostMigrationState.Joined, rejoinedHostMigration.Migration.State, "The other survivor is not playing in the session.");
             Assert.IsTrue(IsClientAuthenticated(rejoinedCoreManager), "The other survivor was never admitted by the promoted peer.");
             Assert.AreEqual($"{LoopbackAddress}:{promotedPort}", ((UnityTransportSockets)rejoinedTransportManager.Transports[0]).RemoteAddress, "The other survivor did not rejoin at the promoted peer's address.");
             Assert.AreEqual(promotedHostMigration.SessionId, rejoinedHostMigration.SessionId, "The survivors are not in the same session.");
@@ -304,7 +304,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             ushort directoryPort = StartDirectory();
             UnityCoreManager hostCoreManager = NewRelayHostMigrationPeer("RelayHost", directoryPort, out UnityTransportManager hostTransportManager, out NucleusUnityTransport nucleusUnityTransport, out UnityTransportHostMigration hostHostMigration);
 
-            if (!hostCoreManager.CoreManager.ServerManager.IsHostMigrationAvailable)
+            if (!hostCoreManager.CoreManager.ServerManager.IsHostMigrationAvailableInEdition)
                 Assert.Ignore("Host migration needs Nucleus Pro.");
 
             yield return WaitForTask(hostTransportManager.EnsureAddedAsync());
@@ -318,8 +318,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 yield return WaitUntil(() => _sessionOpenFailures.Count > 0);
 
                 Assert.AreEqual(1, _sessionOpenFailures.Count, "The session did not fail to open exactly once.");
-                Assert.AreEqual(SessionOpenResult.ServerAddressUnavailable, _sessionOpenFailures[0], "The session failed to open for another reason than the missing join code.");
-                Assert.AreNotEqual(NewfarmMigrationState.Hosting, hostHostMigration.Migration.State, "The session was hosting before the join code was set.");
+                Assert.AreEqual(SessionOpenResult.HostedCredentialUnavailable, _sessionOpenFailures[0], "The session failed to open for another reason than the missing join code.");
+                Assert.AreNotEqual(NewfarmHostMigrationState.Hosting, hostHostMigration.Migration.State, "The session was hosting before the join code was set.");
 
                 yield return WaitSeconds(QuietWaitSeconds);
 
@@ -327,7 +327,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
                 nucleusUnityTransport.RelayJoinCode = RelayJoinCode;
 
-                yield return WaitUntil(() => hostHostMigration.Migration.State is NewfarmMigrationState.Hosting);
+                yield return WaitUntil(() => hostHostMigration.Migration.State is NewfarmHostMigrationState.Hosting);
             }
             finally
             {
@@ -335,7 +335,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 LogAssert.ignoreFailingMessages = false;
             }
 
-            Assert.AreEqual(NewfarmMigrationState.Hosting, hostHostMigration.Migration.State, "The session never opened once the join code was set.");
+            Assert.AreEqual(NewfarmHostMigrationState.Hosting, hostHostMigration.Migration.State, "The session never opened once the join code was set.");
             Assert.AreNotEqual(NewfarmHostMigration.UnsetSessionId, hostHostMigration.SessionId, "The session holds no id after it opened.");
             Assert.AreEqual(1, _sessionOpenFailures.Count, "Setting the join code failed the session again.");
         }
@@ -422,7 +422,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <param name="rejoinedHostMigration">That survivor's host migration component.</param>
         /// <returns><see langword="true"/> once the first hosts and the second is playing and admitted.</returns>
         private static bool IsHandedOver(UnityTransportHostMigration promotedHostMigration, UnityCoreManager rejoinedCoreManager, UnityTransportHostMigration rejoinedHostMigration) =>
-            promotedHostMigration.Migration.State is NewfarmMigrationState.Hosting && rejoinedHostMigration.Migration.State is NewfarmMigrationState.Playing && IsClientAuthenticated(rejoinedCoreManager);
+            promotedHostMigration.Migration.State is NewfarmHostMigrationState.Hosting && rejoinedHostMigration.Migration.State is NewfarmHostMigrationState.Joined && IsClientAuthenticated(rejoinedCoreManager);
 
         /// <summary>
         /// Hands back a Relay allocation on fabricated data with the case's join code.

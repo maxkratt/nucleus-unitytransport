@@ -16,6 +16,15 @@ namespace Nucleus.Integrations.UnityTransport.Tests
     public class UnityTransportAllocationTests
     {
         /// <summary>
+        /// Every piece of the split packet, then the one piece of the single packet.
+        /// </summary>
+        private readonly List<NativeArray<byte>> _pieces = new();
+        /// <summary>
+        /// The split packets the reads join, which the case keeps across reads as the sockets do.
+        /// </summary>
+        private readonly Dictionary<NetworkConnection, ArraySegment<byte>> _splitPackets = new();
+
+        /// <summary>
         /// The size of the split packet the case joins, in bytes.
         /// </summary>
         private const int SplitPacketBytes = 256 * 1024;
@@ -27,15 +36,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// The size of the packet that arrives in one piece, in bytes.
         /// </summary>
         private const int SinglePacketBytes = 400;
-
-        /// <summary>
-        /// Every piece of the split packet, then the one piece of the single packet.
-        /// </summary>
-        private readonly List<NativeArray<byte>> _pieces = new();
-        /// <summary>
-        /// The split packets the reads join, which the case keeps across reads as the sockets do.
-        /// </summary>
-        private readonly Dictionary<NetworkConnection, ArraySegment<byte>> _splitPackets = new();
 
         /// <summary>
         /// Releases the native arrays the case allocated.
@@ -74,20 +74,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Builds one reliable piece as the driver would hand it over, header first.
-        /// </summary>
-        /// <param name="bytesAfterHeader">How many payload bytes the piece carries.</param>
-        /// <param name="hasMorePieces">True to mark that another piece follows.</param>
-        /// <returns>The piece, which the case disposes.</returns>
-        private static NativeArray<byte> NewPiece(int bytesAfterHeader, bool hasMorePieces)
-        {
-            NativeArray<byte> piece = new(UnityTransportDriverIO.ReliableHeaderBytes + bytesAfterHeader, Allocator.Persistent);
-            piece[0] = hasMorePieces ? UnityTransportDriverIO.MorePiecesFlag : (byte)0;
-
-            return piece;
-        }
-
-        /// <summary>
         /// Reads every piece in order and returns each completed packet's array to the pool.
         /// </summary>
         private void ReadAndReturnPackets()
@@ -99,6 +85,20 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 if (UnityTransportDriverIO.TryReadReliablePacket(ref reader, default, _splitPackets, UnityTransportSockets.UnsetMaximumClientPacketBytes, out ArraySegment<byte> payload, out bool _))
                     TrackedArrayPool<byte>.Return(payload.Array, clearArray: false);
             }
+        }
+
+        /// <summary>
+        /// Builds one reliable piece as the driver would hand it over, header first.
+        /// </summary>
+        /// <param name="bytesAfterHeader">How many payload bytes the piece carries.</param>
+        /// <param name="hasMorePieces">True to mark that another piece follows.</param>
+        /// <returns>The piece, which the case disposes.</returns>
+        private static NativeArray<byte> NewPiece(int bytesAfterHeader, bool hasMorePieces)
+        {
+            NativeArray<byte> piece = new(UnityTransportDriverIO.ReliableHeaderBytes + bytesAfterHeader, Allocator.Persistent);
+            piece[0] = hasMorePieces ? UnityTransportDriverIO.MorePiecesFlag : (byte)0;
+
+            return piece;
         }
     }
 }

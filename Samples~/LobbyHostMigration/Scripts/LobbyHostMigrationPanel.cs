@@ -108,23 +108,23 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         /// </summary>
         private string _hostPlayerId;
         /// <summary>
-        /// The bound transport manager, watched for this peer's connections connecting or stopping.
+        /// The linked transport manager, watched for this peer's connections connecting or stopping.
         /// </summary>
         private TransportManager _transportManager;
         /// <summary>
-        /// The bound client manager, which decides what this peer keeps when its link drops.
+        /// The linked client manager, which decides what this peer keeps when its link drops.
         /// </summary>
         private ClientManager _clientManager;
         /// <summary>
-        /// The bound server manager, which adopts the kept world when this peer takes over.
+        /// The linked server manager, which adopts the kept world when this peer takes over.
         /// </summary>
         private ServerManager _serverManager;
         /// <summary>
-        /// The bound system manager, which hands a returning player its retained capsule.
+        /// The linked system manager, which hands a returning player its retained capsule.
         /// </summary>
         private SystemManager _systemManager;
         /// <summary>
-        /// The bound message manager, which carries <see cref="LobbyPlayerReturn"/>.
+        /// The linked message manager, which carries <see cref="LobbyPlayerReturn"/>.
         /// </summary>
         private MessageManager _messageManager;
         /// <summary>
@@ -198,6 +198,11 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         private static readonly string[] ConnectionTypes = new[] { "dtls", "wss" };
 
         /// <summary>
+        /// This peer's lobby player id, which is its Unity Authentication player id.
+        /// </summary>
+        private static string LocalPlayerId => AuthenticationService.Instance.PlayerId;
+
+        /// <summary>
         /// The status shown while the panel is on its start buttons.
         /// </summary>
         private const string StartStatusText = "Signed in. Create a lobby, or type a lobby code.";
@@ -235,20 +240,15 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         private const int ShortIdLength = 6;
 
         /// <summary>
-        /// This peer's lobby player id, which is its Unity Authentication player id.
-        /// </summary>
-        private static string LocalPlayerId => AuthenticationService.Instance.PlayerId;
-
-        /// <summary>
         /// Checks that every reference is set, prepares this peer to keep the world across a handover, and watches its connections.
         /// </summary>
         private void Awake()
         {
-            CoreManager coreManager = NucleusUnity.BoundCoreManager;
+            CoreManager coreManager = NucleusUnity.CoreManager;
 
             if (_unityTransportManager == null || _nucleusUnityTransport == null || _networkPlayerSpawner == null || coreManager is null)
             {
-                Debug.LogError($"[{nameof(LobbyHostMigrationPanel)}] needs its [{nameof(UnityTransportManager)}], [{nameof(NucleusUnityTransport)}] and [{nameof(NetworkPlayerSpawner)}] set, and a bound CoreManager.");
+                Debug.LogError($"[{nameof(LobbyHostMigrationPanel)}] needs its [{nameof(UnityTransportManager)}], [{nameof(NucleusUnityTransport)}] and [{nameof(NetworkPlayerSpawner)}] set, and a linked CoreManager.");
                 enabled = false;
 
                 return;
@@ -306,7 +306,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         /// </summary>
         private void OnGUI()
         {
-            SampleGUI.BeginPanel(_guiSkin, 364f, "Lobby Host Migration");
+            SampleGUI.StartPanel(_guiSkin, 364f, "Lobby Host Migration");
             GUILayout.Label(_statusText);
 
             if (_isSignInFailed)
@@ -319,7 +319,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                     SignIn();
 
                 GUI.enabled = true;
-                SampleGUI.EndPanel();
+                SampleGUI.StopPanel();
 
                 return;
             }
@@ -327,7 +327,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             if (_isStarted)
             {
                 DrawSession();
-                SampleGUI.EndPanel();
+                SampleGUI.StopPanel();
 
                 return;
             }
@@ -351,7 +351,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                 JoinLobby();
 
             GUI.enabled = true;
-            SampleGUI.EndPanel();
+            SampleGUI.StopPanel();
         }
 
         /// <summary>
@@ -462,7 +462,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
 
             int sessionNumber = ++_sessionNumber;
             string connectionType = ConnectionTypes[_protocolIndex];
-            (RelayServerData RelayServerData, string JoinCode)? hostedAllocation = await TryAllocateRelayAsync(connectionType);
+            (RelayServerData RelayServerData, string JoinCode)? hostedAllocation = await AllocateRelayAsync(connectionType);
 
             // The panel can be destroyed while Relay answers, such as when play mode stops.
             if (!IsSession(sessionNumber))
@@ -591,7 +591,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             _isStarted = true;
             _statusText = "Joining the host's Relay allocation.";
 
-            RelayServerData? relayServerData = await TryJoinRelayAsync(joinCode, connectionType);
+            RelayServerData? relayServerData = await JoinRelayAsync(joinCode, connectionType);
 
             if (!IsSession(sessionNumber))
                 return;
@@ -674,7 +674,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not unsubscribe from lobby [{lobby.LobbyCode}] events: {exception.Message}");
+                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not unsubscribe from lobby [{lobby.LobbyCode}] events: [{exception.Message}].");
             }
 
             try
@@ -683,7 +683,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not leave lobby [{lobby.LobbyCode}]: {exception.Message}");
+                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not leave lobby [{lobby.LobbyCode}]: [{exception.Message}].");
             }
         }
 
@@ -703,7 +703,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not subscribe to lobby events, so a handover waits out its timeout before rereading the lobby: {exception.Message}");
+                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not subscribe to lobby events, so a handover waits out its timeout before rereading the lobby: [{exception.Message}].");
             }
 
             if (this == null || _lobby is null)
@@ -759,7 +759,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             }
             catch (RequestFailedException requestFailedException)
             {
-                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not send the lobby heartbeat: {requestFailedException.Message}");
+                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not send the lobby heartbeat: [{requestFailedException.Message}].");
             }
         }
 
@@ -768,7 +768,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         /// </summary>
         /// <param name="connectionType">The Relay connection type the allocation's data is for.</param>
         /// <returns>The host's Relay data and join code, or <see langword="null"/> when Relay refused, with the reason in the status line.</returns>
-        private async Task<(RelayServerData RelayServerData, string JoinCode)?> TryAllocateRelayAsync(string connectionType)
+        private async Task<(RelayServerData RelayServerData, string JoinCode)?> AllocateRelayAsync(string connectionType)
         {
             try
             {
@@ -788,7 +788,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                 _statusText = argumentException.Message;
             }
 
-            Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not allocate on Relay: {_statusText}");
+            Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not allocate on Relay: [{_statusText}].");
 
             return null;
         }
@@ -799,7 +799,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         /// <param name="joinCode">The host's Relay join code.</param>
         /// <param name="connectionType">The Relay connection type the data is for.</param>
         /// <returns>The join data, or <see langword="null"/> when Relay refused, with the reason in the status line.</returns>
-        private async Task<RelayServerData?> TryJoinRelayAsync(string joinCode, string connectionType)
+        private async Task<RelayServerData?> JoinRelayAsync(string joinCode, string connectionType)
         {
             try
             {
@@ -817,7 +817,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                 _statusText = argumentException.Message;
             }
 
-            Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not join Relay allocation [{joinCode}]: {_statusText}");
+            Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not join Relay allocation [{joinCode}]: [{_statusText}].");
 
             return null;
         }
@@ -899,7 +899,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
 
             LocalConnectionState localConnectionState = connectionStateChange.Connection.LocalState;
 
-            if (connectionStateChange.Invoker is Invoker.Server)
+            if (connectionStateChange.NetworkRole is NetworkRole.Server)
             {
                 // A handover checks its own server start, so a failed one is not mistaken for a server that stopped.
                 if (localConnectionState is LocalConnectionState.Disconnected && !_isMigrating)
@@ -908,7 +908,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                 return;
             }
 
-            if (_isServer || connectionStateChange.Invoker is not Invoker.Client)
+            if (_isServer || connectionStateChange.NetworkRole is not NetworkRole.Client)
                 return;
 
             switch (localConnectionState)
@@ -930,7 +930,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                     }
 
                     if (!_isMigrating)
-                        BeginMigration();
+                        StartMigration();
 
                     break;
             }
@@ -961,6 +961,18 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         };
 
         /// <summary>
+        /// Adds a line to the handover events, dropping the oldest past <see cref="MaximumEventLines"/>.
+        /// </summary>
+        /// <param name="eventLine">The line to add.</param>
+        private void AddEvent(string eventLine)
+        {
+            _eventLines.Insert(0, eventLine);
+
+            if (_eventLines.Count > MaximumEventLines)
+                _eventLines.RemoveAt(_eventLines.Count - 1);
+        }
+
+        /// <summary>
         /// Returns how the panel names a lobby player: "you", or the start of its player id.
         /// </summary>
         /// <param name="playerId">The lobby player id, or <see langword="null"/>.</param>
@@ -974,18 +986,6 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
                 return "you";
 
             return $"player {(playerId.Length > ShortIdLength ? playerId.Substring(0, ShortIdLength) : playerId)}";
-        }
-
-        /// <summary>
-        /// Adds a line to the handover events, dropping the oldest past <see cref="MaximumEventLines"/>.
-        /// </summary>
-        /// <param name="eventLine">The line to add.</param>
-        private void AddEvent(string eventLine)
-        {
-            _eventLines.Insert(0, eventLine);
-
-            if (_eventLines.Count > MaximumEventLines)
-                _eventLines.RemoveAt(_eventLines.Count - 1);
         }
 
         /// <summary>

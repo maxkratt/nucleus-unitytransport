@@ -119,14 +119,34 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         /// </summary>
         private const string KickedReason = "You were kicked by the host.";
 
+        /// <inheritdoc/>
+        /// <remarks>Refuses a banned address with its reason, and approves anyone else identified by their address.</remarks>
+        public void OnClientConnecting(Connection connection)
+        {
+            // A host's own client joins in process, so it has no address to ban.
+            if (connection.IsHostLoopback)
+            {
+                _serverManager.ApproveClient(connection, identity: null);
+
+                return;
+            }
+
+            string address = connection.RemoteAddress;
+
+            if (_bannedAddresses.Contains(address))
+                _serverManager.DenyClient(connection, new BanNotice { Reason = BannedReason });
+            else
+                _serverManager.ApproveClient(connection, address);
+        }
+
         /// <summary>
         /// Registers the authenticator and the filter before the server can listen, then the events and the notice handler.
         /// </summary>
         private void Awake()
         {
-            if (_unityTransportManager == null || _nucleusUnityTransport == null || NucleusUnity.BoundCoreManager is null)
+            if (_unityTransportManager == null || _nucleusUnityTransport == null || NucleusUnity.CoreManager is null)
             {
-                Debug.LogError($"[{nameof(BanListPanel)}] needs its [{nameof(UnityTransportManager)}] and [{nameof(NucleusUnityTransport)}] set, and a bound CoreManager.");
+                Debug.LogError($"[{nameof(BanListPanel)}] needs its [{nameof(UnityTransportManager)}] and [{nameof(NucleusUnityTransport)}] set, and a linked CoreManager.");
                 enabled = false;
 
                 return;
@@ -137,9 +157,9 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
             _nucleusUnityTransport.ConnectingClientFilter = OnConnectingClient;
             _remoteAddressText = _nucleusUnityTransport.RemoteAddress;
 
-            _serverManager = NucleusUnity.BoundCoreManager.ServerManager;
-            _transportManager = NucleusUnity.BoundCoreManager.TransportManager;
-            _messageManager = NucleusUnity.BoundCoreManager.MessageManager;
+            _serverManager = NucleusUnity.CoreManager.ServerManager;
+            _transportManager = NucleusUnity.CoreManager.TransportManager;
+            _messageManager = NucleusUnity.CoreManager.MessageManager;
             _serverManager.SetAuthenticator(this);
             _serverManager.ClientAuthenticated += OnClientAuthenticated;
             _serverManager.ClientDisconnecting += OnClientDisconnecting;
@@ -152,7 +172,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         /// </summary>
         private void OnGUI()
         {
-            SampleGUI.BeginPanel(_guiSkin, 460f, "Ban List");
+            SampleGUI.StartPanel(_guiSkin, 460f, "Ban List");
             GUILayout.Label(_statusText);
 
             if (_isHosting)
@@ -162,7 +182,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
             else
                 DrawStart();
 
-            SampleGUI.EndPanel();
+            SampleGUI.StopPanel();
         }
 
         /// <summary>
@@ -388,26 +408,6 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         /// </remarks>
         private bool OnConnectingClient(string remoteAddress, ReadOnlySpan<byte> connectPayload) => !_blacklistedAddresses.Contains(remoteAddress);
 
-        /// <inheritdoc/>
-        /// <remarks>Refuses a banned address with its reason, and approves anyone else identified by their address.</remarks>
-        public void OnClientConnecting(Connection connection)
-        {
-            // A host's own client joins in process, so it has no address to ban.
-            if (connection.IsHostLoopback)
-            {
-                _serverManager.ApproveClient(connection, identity: null);
-
-                return;
-            }
-
-            string address = connection.RemoteAddress;
-
-            if (_bannedAddresses.Contains(address))
-                _serverManager.DenyClient(connection, new BanNotice { Reason = BannedReason });
-            else
-                _serverManager.ApproveClient(connection, address);
-        }
-
         /// <summary>
         /// Lists an admitted player, unless it is this host's own client.
         /// </summary>
@@ -455,7 +455,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         /// </remarks>
         private void OnConnectionLocalStateChanged(ConnectionStateChange connectionStateChange)
         {
-            if (!_isJoining || connectionStateChange.Invoker is not Invoker.Client)
+            if (!_isJoining || connectionStateChange.NetworkRole is not NetworkRole.Client)
                 return;
 
             switch (connectionStateChange.Connection.LocalState)

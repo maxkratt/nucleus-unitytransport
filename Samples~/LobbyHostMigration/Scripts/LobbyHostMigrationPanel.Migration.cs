@@ -51,43 +51,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
 
             // A reclaimed capsule is retained again, so it survives the next handover too. A new one is retained as it spawns.
             if (_networkPlayerSpawner.TryGetPlayerObject(senderConnection, out NetworkSystemObject playerNetworkSystemObject))
-                playerNetworkSystemObject.AssignController(senderConnection, ControllerRetentionPolicy.Retain);
-        }
-
-        /// <summary>
-        /// Retains a new capsule for its player when that player's link drops, so the next host can hand it back.
-        /// </summary>
-        /// <param name="connection">The player the capsule was spawned for.</param>
-        /// <param name="playerNetworkSystemObject">The new capsule.</param>
-        private static void OnPlayerObjectSpawned(Connection connection, NetworkSystemObject playerNetworkSystemObject) => playerNetworkSystemObject.AssignController(connection, ControllerRetentionPolicy.Retain);
-
-        /// <summary>
-        /// Finds the retention token a returning player presents among the systems this peer holds.
-        /// </summary>
-        /// <param name="lobbyPlayerReturn">The token's two halves, as the player sent them.</param>
-        /// <param name="controllerRetentionToken">The matching token when this returns <see langword="true"/>.</param>
-        /// <returns><see langword="true"/> when a system carries a valid token with both halves.</returns>
-        /// <remarks>Read off a system rather than built from the message, since only the engine issues tokens.</remarks>
-        private static bool TryFindRetainedToken(LobbyPlayerReturn lobbyPlayerReturn, out ControllerRetentionToken controllerRetentionToken)
-        {
-            foreach (NetworkSystemObject networkSystemObject in FindObjectsByType<NetworkSystemObject>())
-            {
-                if (networkSystemObject.System is not { } networkSystem)
-                    continue;
-
-                ControllerRetentionToken systemRetentionToken = networkSystem.ControllerRetentionToken;
-
-                if (systemRetentionToken.IsValid && systemRetentionToken.Id == lobbyPlayerReturn.RetentionTokenId && systemRetentionToken.Generation == lobbyPlayerReturn.RetentionTokenGeneration)
-                {
-                    controllerRetentionToken = systemRetentionToken;
-
-                    return true;
-                }
-            }
-
-            controllerRetentionToken = default;
-
-            return false;
+                playerNetworkSystemObject.SetController(senderConnection, ControllerRetentionPolicy.Retain);
         }
 
         /// <summary>
@@ -99,7 +63,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         /// <summary>
         /// Starts finding the next host after this peer's link to the last one dropped.
         /// </summary>
-        private void BeginMigration()
+        private void StartMigration()
         {
             _isMigrating = true;
             _statusText = "The host left. Finding the next one.";
@@ -121,7 +85,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             if (!IsSession(sessionNumber) || !_isMigrating)
                 return;
 
-            if (!_serverManager.IsHostMigrationAvailable)
+            if (!_serverManager.IsHostMigrationAvailableInEdition)
             {
                 Abandon("This Nucleus edition has no host migration.");
 
@@ -290,7 +254,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             _statusText = "Elected. Taking over hosting.";
             AddEvent("Elected to host.");
 
-            (RelayServerData RelayServerData, string JoinCode)? hostedAllocation = await TryAllocateRelayAsync(GetLobbyConnectionType());
+            (RelayServerData RelayServerData, string JoinCode)? hostedAllocation = await AllocateRelayAsync(GetLobbyConnectionType());
 
             if (!IsSession(sessionNumber) || hostedAllocation is null || _lobby is null)
                 return false;
@@ -311,7 +275,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] hosts but could not publish its join code: {exception.Message}");
+                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] hosts but could not publish its join code: [{exception.Message}].");
 
                 return false;
             }
@@ -341,7 +305,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
         {
             _statusText = $"Following the session to {FormatPlayer(hostPlayerId)}.";
 
-            RelayServerData? relayServerData = await TryJoinRelayAsync(joinCode, GetLobbyConnectionType());
+            RelayServerData? relayServerData = await JoinRelayAsync(joinCode, GetLobbyConnectionType());
 
             if (!IsSession(sessionNumber) || relayServerData is null)
                 return false;
@@ -384,7 +348,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             }
             catch (RequestFailedException requestFailedException)
             {
-                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not reread the lobby: {requestFailedException.Message}");
+                Debug.LogWarning($"[{nameof(LobbyHostMigrationPanel)}] could not reread the lobby: [{requestFailedException.Message}].");
             }
         }
 
@@ -407,6 +371,42 @@ namespace Nucleus.Integrations.UnityTransport.Samples.LobbyHostMigration
             _statusText = $"The session was lost. {reason} Restart to begin a new one.";
             AddEvent(reason);
             LeaveLobby();
+        }
+
+        /// <summary>
+        /// Retains a new capsule for its player when that player's link drops, so the next host can hand it back.
+        /// </summary>
+        /// <param name="connection">The player the capsule was spawned for.</param>
+        /// <param name="playerNetworkSystemObject">The new capsule.</param>
+        private static void OnPlayerObjectSpawned(Connection connection, NetworkSystemObject playerNetworkSystemObject) => playerNetworkSystemObject.SetController(connection, ControllerRetentionPolicy.Retain);
+
+        /// <summary>
+        /// Finds the retention token a returning player presents among the systems this peer holds.
+        /// </summary>
+        /// <param name="lobbyPlayerReturn">The token's two halves, as the player sent them.</param>
+        /// <param name="controllerRetentionToken">The matching token when this returns <see langword="true"/>.</param>
+        /// <returns><see langword="true"/> when a system carries a valid token with both halves.</returns>
+        /// <remarks>Read off a system rather than built from the message, since only the engine issues tokens.</remarks>
+        private static bool TryFindRetainedToken(LobbyPlayerReturn lobbyPlayerReturn, out ControllerRetentionToken controllerRetentionToken)
+        {
+            foreach (NetworkSystemObject networkSystemObject in FindObjectsByType<NetworkSystemObject>())
+            {
+                if (networkSystemObject.FirstSystem is not { } networkSystem)
+                    continue;
+
+                ControllerRetentionToken systemRetentionToken = networkSystem.ControllerRetentionToken;
+
+                if (systemRetentionToken.IsSet && systemRetentionToken.Id == lobbyPlayerReturn.RetentionTokenId && systemRetentionToken.Generation == lobbyPlayerReturn.RetentionTokenGeneration)
+                {
+                    controllerRetentionToken = systemRetentionToken;
+
+                    return true;
+                }
+            }
+
+            controllerRetentionToken = default;
+
+            return false;
         }
     }
 }

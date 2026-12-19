@@ -52,7 +52,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         public string CaCertificatePem;
 
         /// <inheritdoc/>
-        public override async Task<Transport> AddToAsync(CoreManager coreManager)
+        public override async Task<Transport> AddTransportAsync(CoreManager coreManager)
         {
             UnityTransportSockets unityTransportSockets = (UnityTransportSockets)await coreManager.TransportManager.AddTransportAsync<UnityTransportSockets>();
 
@@ -65,7 +65,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             unityTransportSockets.ServerCommonName = ServerCommonName;
             unityTransportSockets.CaCertificatePem = CaCertificatePem;
             unityTransportSockets.SetPort(Port);
-            unityTransportSockets.SetBindAddress(UnityTransportSockets.LocalhostText);
+            unityTransportSockets.TrySetBindAddress(UnityTransportSockets.LocalhostText);
 
             return unityTransportSockets;
         }

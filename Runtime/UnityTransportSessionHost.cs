@@ -68,7 +68,7 @@ namespace Nucleus.Integrations.UnityTransport
         {
             get
             {
-                if (!IsHostingLinkUp)
+                if (!IsHosting)
                 {
                     _hostedCredential = string.Empty;
                     _isUnnamedServerLogged = false;
@@ -90,10 +90,22 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <inheritdoc/>
-        public bool IsHostingLinkUp => IsLinkUp(Invoker.Server);
+        public bool IsHosting => IsLocalStateConnected(NetworkRole.Server);
 
         /// <inheritdoc/>
-        public bool IsJoinedLinkUp => IsLinkUp(Invoker.Client);
+        public bool IsJoined => IsLocalStateConnected(NetworkRole.Client);
+
+        /// <summary>
+        /// Renamed to <see cref="IsHosting"/>.
+        /// </summary>
+        [Obsolete("IsHostingLinkUp was renamed to IsHosting; use IsHosting instead.")]
+        public bool IsHostingLinkUp => IsHosting;
+
+        /// <summary>
+        /// Renamed to <see cref="IsJoined"/>.
+        /// </summary>
+        [Obsolete("IsJoinedLinkUp was renamed to IsJoined; use IsJoined instead.")]
+        public bool IsJoinedLinkUp => IsJoined;
 
         /// <summary>
         /// The address other peers reach this peer's server at when it hosts over UDP or WebSocket, such as a public address with a
@@ -197,7 +209,7 @@ namespace Nucleus.Integrations.UnityTransport
                 return SessionHostResult.LocalFailure;
             }
 
-            if (await _unityTransportSockets.ConnectAsync(Invoker.Server) is not ConnectionStateChangeResult.Success)
+            if (await _unityTransportSockets.ConnectAsync(NetworkRole.Server) is not ConnectionStateChangeResult.Success)
                 return SessionHostResult.LocalFailure;
 
             _hostedCredential = hostedCredential;
@@ -210,7 +222,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// The join succeeds once the server admits this peer, not when the link opens, because Unity Transport opens the link before the
         /// server's filter or a full server closes it again. The client's connecting timeout is the shorter of the budget and its own, and
         /// the whole join, Relay callback included, gives up at the budget. A refusal from the server, or a Relay join code that leads
-        /// nowhere, is reported as <see cref="SessionHostResult.CredentialUnreachable"/>; anything else is this peer's own failure.
+        /// nowhere, is reported as <see cref="SessionHostResult.CredentialRefused"/>; anything else is this peer's own failure.
         /// </remarks>
         public async Task<SessionHostResult> JoinAsync(string credential, uint timeoutMilliseconds)
         {
@@ -241,13 +253,13 @@ namespace Nucleus.Integrations.UnityTransport
             // Cleared here as well as at the client's start, so a start that does not run cannot leave an earlier refusal behind.
             _unityTransportSockets.IsLastConnectRefused = false;
 
-            if (await ConnectClientAsync(deadlineTimestamp))
+            if (await TryConnectClientAsync(deadlineTimestamp))
                 return SessionHostResult.Success;
 
             /* The server closing the link before admitting this peer is the one thing a directory should hear: the host is not there, or
              * will not have this peer. A host that never answered is left to the directory, which stops hearing its heartbeat anyway, so a
              * peer whose own line dropped never has a healthy host challenged. */
-            return _unityTransportSockets.IsLastConnectRefused ? SessionHostResult.CredentialUnreachable : SessionHostResult.LocalFailure;
+            return _unityTransportSockets.IsLastConnectRefused ? SessionHostResult.CredentialRefused : SessionHostResult.LocalFailure;
         }
 
         /// <inheritdoc/>
@@ -256,15 +268,15 @@ namespace Nucleus.Integrations.UnityTransport
             _hostedCredential = string.Empty;
 
             // A transport that has been shut down holds no sockets, and so nothing to stop.
-            if (_unityTransportSockets.TryGetConnection(Invoker.Server, out Connection _))
-                await _unityTransportSockets.DisconnectLocalConnectionAsync(Invoker.Server);
+            if (_unityTransportSockets.TryGetLocalConnection(NetworkRole.Server, out Connection _))
+                await _unityTransportSockets.DisconnectAsync(NetworkRole.Server);
         }
 
         /// <inheritdoc/>
         public async Task LeaveAsync()
         {
-            if (_unityTransportSockets.TryGetConnection(Invoker.Client, out Connection _))
-                await _unityTransportSockets.DisconnectLocalConnectionAsync(Invoker.Client);
+            if (_unityTransportSockets.TryGetLocalConnection(NetworkRole.Client, out Connection _))
+                await _unityTransportSockets.DisconnectAsync(NetworkRole.Client);
         }
 
         /// <summary>
@@ -299,7 +311,7 @@ namespace Nucleus.Integrations.UnityTransport
             }
             catch (Exception exception)
             {
-                Logger<UnityTransportSessionHost>.LogError($"The Relay allocation failed, so this peer cannot host the session: [{exception.Message}]");
+                Logger<UnityTransportSessionHost>.LogError($"The Relay allocation failed, so this peer cannot host the session: [{exception.Message}].");
 
                 return null;
             }
@@ -345,13 +357,13 @@ namespace Nucleus.Integrations.UnityTransport
             }
             catch (Exception exception)
             {
-                Logger<UnityTransportSessionHost>.LogError($"Joining the Relay allocation [{joinCode}] failed: [{exception.Message}]");
+                Logger<UnityTransportSessionHost>.LogError($"Joining the Relay allocation [{joinCode}] failed: [{exception.Message}].");
 
                 return SessionHostResult.LocalFailure;
             }
 
             if (relayServerData is null)
-                return SessionHostResult.CredentialUnreachable;
+                return SessionHostResult.CredentialRefused;
 
             _unityTransportSockets.RelayServerData = relayServerData;
 
@@ -369,7 +381,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// and the state read then covers a link that was admitted or failed inside it; both run on the network loop thread, so no change
         /// falls between them. A join still waiting at the deadline leaves.
         /// </remarks>
-        private async Task<bool> ConnectClientAsync(long deadlineTimestamp)
+        private async Task<bool> TryConnectClientAsync(long deadlineTimestamp)
         {
             // Configuration is a struct, so it is written through the transport's own field rather than a copy.
             ushort configuredConnectingTimeoutSeconds = _unityTransportSockets.Configuration.ConnectingTimeoutSeconds;
@@ -387,14 +399,14 @@ namespace Nucleus.Integrations.UnityTransport
 
             try
             {
-                connectionStateChangeResult = await _unityTransportSockets.ConnectAsync(Invoker.Client);
+                connectionStateChangeResult = await _unityTransportSockets.ConnectAsync(NetworkRole.Client);
             }
             finally
             {
                 _unityTransportSockets.Configuration.ConnectingTimeoutSeconds = configuredConnectingTimeoutSeconds;
             }
 
-            if (connectionStateChangeResult is not ConnectionStateChangeResult.Success || !_unityTransportSockets.TryGetConnection(Invoker.Client, out Connection connection))
+            if (connectionStateChangeResult is not ConnectionStateChangeResult.Success || !_unityTransportSockets.TryGetLocalConnection(NetworkRole.Client, out Connection connection))
                 return false;
 
             if (connection is { LocalState: LocalConnectionState.Connected, IsAuthenticated: true })
@@ -484,7 +496,7 @@ namespace Nucleus.Integrations.UnityTransport
             // An address that already carries a port is kept as it is; the client adds the configured one only when it names none.
             hostedCredential = UnityTransportDriverIO.TryParseEndpoint(address, defaultPort: 0, out NetworkEndpoint _, out string _, out ushort port, isPortForced: false) && port != 0
                 ? address
-                : FormatAddressWithPort(address, _unityTransportSockets.Configuration.Port);
+                : FormatAddressWithPort(address, _unityTransportSockets.Configuration.ServerPort);
 
             // The directory carries a credential of limited length, and a full IPv6 address with its port can run past it.
             if (hostedCredential.Length <= NewfarmWireFormat.MaximumTextLength)
@@ -501,9 +513,9 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// Returns whether one side of the transport is connected.
         /// </summary>
-        /// <param name="invoker">Which side to ask about.</param>
+        /// <param name="networkRole">Which side to ask about.</param>
         /// <returns><see langword="true"/> when that side is connected.</returns>
-        private bool IsLinkUp(Invoker invoker) => _unityTransportSockets.TryGetConnection(invoker, out Connection connection) && connection.LocalState is LocalConnectionState.Connected;
+        private bool IsLocalStateConnected(NetworkRole networkRole) => _unityTransportSockets.TryGetLocalConnection(networkRole, out Connection connection) && connection.LocalState is LocalConnectionState.Connected;
 
         /// <summary>
         /// Ends the wait for a join once this transport's client link has come back down.
@@ -511,7 +523,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="connectionStateChange">The state change that was raised.</param>
         private void OnConnectionLocalStateChanged(ConnectionStateChange connectionStateChange)
         {
-            if (connectionStateChange.IsRemoteStateChange || connectionStateChange.Invoker is not Invoker.Client || !ReferenceEquals(connectionStateChange.Connection, _joinConnection))
+            if (connectionStateChange.IsRemoteStateChange || connectionStateChange.NetworkRole is not NetworkRole.Client || !ReferenceEquals(connectionStateChange.Connection, _joinConnection))
                 return;
 
             if (connectionStateChange.Connection.LocalState is LocalConnectionState.Disconnected)
@@ -572,7 +584,7 @@ namespace Nucleus.Integrations.UnityTransport
             }
             catch (Exception exception)
             {
-                Logger<UnityTransportSessionHost>.LogWarning($"The {operationName} that ran past its budget later failed: [{exception.Message}]");
+                Logger<UnityTransportSessionHost>.LogWarning($"The {operationName} that ran past its budget later failed: [{exception.Message}].");
             }
         }
 

@@ -70,12 +70,12 @@ namespace Nucleus.Integrations.UnityTransport.Samples
 
         /// <summary>
         /// Starts a panel at the screen's top left: sets the skin, opens the panel's box, draws its title in the header strip and
-        /// opens the body under it. Close it with <see cref="EndPanel"/>.
+        /// opens the body under it. Close it with <see cref="StopPanel"/>.
         /// </summary>
         /// <param name="guiSkin">The skin the panel draws with, or <see langword="null"/> for Unity's default look.</param>
         /// <param name="width">The panel's width, in pixels.</param>
         /// <param name="title">The panel's title.</param>
-        public static void BeginPanel(GUISkin guiSkin, float width, string title)
+        public static void StartPanel(GUISkin guiSkin, float width, string title)
         {
             GUI.skin = guiSkin;
             GUILayout.BeginArea(new(PanelInset, PanelInset, width, Screen.height - PanelInset * 2f));
@@ -89,9 +89,9 @@ namespace Nucleus.Integrations.UnityTransport.Samples
         }
 
         /// <summary>
-        /// Closes the panel <see cref="BeginPanel"/> opened.
+        /// Closes the panel <see cref="StartPanel"/> opened.
         /// </summary>
-        public static void EndPanel()
+        public static void StopPanel()
         {
             GUILayout.EndVertical();
             GUILayout.EndVertical();

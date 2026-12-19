@@ -39,6 +39,79 @@ namespace Nucleus.Integrations.UnityTransport.Tests
     public partial class UnityTransportPlayTests
     {
         /// <summary>
+        /// Every GameObject the case created, destroyed at teardown.
+        /// </summary>
+        private readonly List<GameObject> _createdObjects = new();
+        /// <summary>
+        /// The texts the server received, in arrival order.
+        /// </summary>
+        private readonly List<string> _serverReceivedTexts = new();
+        /// <summary>
+        /// The texts the client received, in arrival order.
+        /// </summary>
+        private readonly List<string> _clientReceivedTexts = new();
+        /// <summary>
+        /// The numbers of the bytes messages the server received, in arrival order.
+        /// </summary>
+        private readonly List<int> _serverReceivedSequences = new();
+        /// <summary>
+        /// The numbers of the bytes messages the client received, in arrival order.
+        /// </summary>
+        private readonly List<int> _clientReceivedSequences = new();
+        /// <summary>
+        /// The lengths of the bytes messages the server received, in arrival order.
+        /// </summary>
+        private readonly List<int> _serverReceivedLengths = new();
+        /// <summary>
+        /// The lengths of the bytes messages the client received, in arrival order.
+        /// </summary>
+        private readonly List<int> _clientReceivedLengths = new();
+        /// <summary>
+        /// The messages the application logged while a case listened, in order.
+        /// </summary>
+        private readonly List<string> _loggedTexts = new();
+        /// <summary>
+        /// The addresses the connecting-client filter was asked about, in order.
+        /// </summary>
+        private readonly List<string> _filteredAddresses = new();
+        /// <summary>
+        /// The reason the kicked or refused client received, or <see langword="null"/> before one arrives.
+        /// </summary>
+        private string _receivedKickReason;
+        /// <summary>
+        /// The reason the client's link went down, as the engine reported it, or <see langword="null"/> while none has.
+        /// </summary>
+        private string _clientDisconnectReason;
+        /// <summary>
+        /// The reason the server's last remote client departed, as the engine reported it, or <see langword="null"/> while none has.
+        /// </summary>
+        private string _remoteDepartureReason;
+        /// <summary>
+        /// How long the last measured message took to arrive, in seconds.
+        /// </summary>
+        private float _measuredSeconds;
+        /// <summary>
+        /// How many remote clients, never the host's own, the server has authenticated.
+        /// </summary>
+        private int _remoteAuthenticatedCount;
+        /// <summary>
+        /// How many bytes messages arrived with bytes that broke the pattern.
+        /// </summary>
+        private int _corruptedBytesMessageCount;
+        /// <summary>
+        /// The server's transport, which tells the host's own client from a remote one.
+        /// </summary>
+        private UnityTransportSockets _watchedServerSockets;
+        /// <summary>
+        /// The traffic the allocation case drives through the sockets, or <see langword="null"/> outside that case.
+        /// </summary>
+        private UnityTransportPlayTestTraffic _traffic;
+
+        /// <summary>
+        /// The sizes of the messages the large message case sends each way, in bytes and in sending order.
+        /// </summary>
+        private static readonly int[] LargeMessageBytes = { 16, 4096, 1024 * 1024 + 7, 16 };
+        /// <summary>
         /// The longest any wait runs before it gives up, in seconds.
         /// </summary>
         private const float MaximumWaitSeconds = 15f;
@@ -161,79 +234,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// How many frames apart the allocation case sends a burst of reliable packets that queues behind the window.
         /// </summary>
         private const int BurstIntervalFrames = 10;
-        /// <summary>
-        /// The sizes of the messages the large message case sends each way, in bytes and in sending order.
-        /// </summary>
-        private static readonly int[] LargeMessageBytes = { 16, 4096, 1024 * 1024 + 7, 16 };
-
-        /// <summary>
-        /// Every GameObject the case created, destroyed at teardown.
-        /// </summary>
-        private readonly List<GameObject> _createdObjects = new();
-        /// <summary>
-        /// The texts the server received, in arrival order.
-        /// </summary>
-        private readonly List<string> _serverReceivedTexts = new();
-        /// <summary>
-        /// The texts the client received, in arrival order.
-        /// </summary>
-        private readonly List<string> _clientReceivedTexts = new();
-        /// <summary>
-        /// The numbers of the bytes messages the server received, in arrival order.
-        /// </summary>
-        private readonly List<int> _serverReceivedSequences = new();
-        /// <summary>
-        /// The numbers of the bytes messages the client received, in arrival order.
-        /// </summary>
-        private readonly List<int> _clientReceivedSequences = new();
-        /// <summary>
-        /// The lengths of the bytes messages the server received, in arrival order.
-        /// </summary>
-        private readonly List<int> _serverReceivedLengths = new();
-        /// <summary>
-        /// The lengths of the bytes messages the client received, in arrival order.
-        /// </summary>
-        private readonly List<int> _clientReceivedLengths = new();
-        /// <summary>
-        /// The messages the application logged while a case listened, in order.
-        /// </summary>
-        private readonly List<string> _loggedTexts = new();
-        /// <summary>
-        /// The addresses the connecting-client filter was asked about, in order.
-        /// </summary>
-        private readonly List<string> _filteredAddresses = new();
-        /// <summary>
-        /// The reason the kicked or refused client received, or <see langword="null"/> before one arrives.
-        /// </summary>
-        private string _receivedKickReason;
-        /// <summary>
-        /// The reason the client's link went down, as the engine reported it, or <see langword="null"/> while none has.
-        /// </summary>
-        private string _clientDisconnectReason;
-        /// <summary>
-        /// The reason the server's last remote client departed, as the engine reported it, or <see langword="null"/> while none has.
-        /// </summary>
-        private string _remoteDepartureReason;
-        /// <summary>
-        /// How long the last measured message took to arrive, in seconds.
-        /// </summary>
-        private float _measuredSeconds;
-        /// <summary>
-        /// How many remote clients, never the host's own, the server has authenticated.
-        /// </summary>
-        private int _remoteAuthenticatedCount;
-        /// <summary>
-        /// How many bytes messages arrived with bytes that broke the pattern.
-        /// </summary>
-        private int _corruptedBytesMessageCount;
-        /// <summary>
-        /// The server's transport, which tells the host's own client from a remote one.
-        /// </summary>
-        private UnityTransportSockets _watchedServerSockets;
-        /// <summary>
-        /// The traffic the allocation case drives through the sockets, or <see langword="null"/> outside that case.
-        /// </summary>
-        private UnityTransportPlayTestTraffic _traffic;
 
         /// <summary>
         /// Destroys every object the case created, which shuts their peers down.
@@ -333,7 +333,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.IsTrue(clientSockets.ClientSocket.TryMeasurePipeline(Channel.Reliable, out int _, out int reliablePayloadBytes), "The client has no driver to measure.");
             Assert.AreEqual(reliablePayloadBytes, (int)clientSockets.Configuration.MaximumTransmissionUnit, "The engine's transmission unit is not what one reliable packet carries.");
 
-            yield return WaitForTask(clientSockets.DisconnectLocalConnectionAsync(Invoker.Client));
+            yield return WaitForTask(clientSockets.DisconnectAsync(NetworkRole.Client));
             yield return WaitUntil(() => !TryGetRemoteClientConnection(serverCoreManager, out Connection _));
 
             Assert.IsFalse(IsClientConnected(clientCoreManager), "The client is still connected after stopping.");
@@ -357,7 +357,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.IsTrue(IsClientAuthenticated(hostCoreManager), "The host's own client never authenticated.");
 
             UnityTransportSockets unityTransportSockets = (UnityTransportSockets)hostTransportManager.Transports[0];
-            Assert.IsTrue(TryGetOwnClientConnection(hostCoreManager, unityTransportSockets, out Connection _), "The server does not report the host's client as its own.");
+            Assert.IsTrue(TryGetLocalClientConnection(hostCoreManager, unityTransportSockets, out Connection _), "The server does not report the host's client as its own.");
         }
 
         /// <summary>
@@ -375,7 +375,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitUntil(() => IsClientAuthenticated(hostCoreManager));
 
             UnityTransportSockets unityTransportSockets = (UnityTransportSockets)hostTransportManager.Transports[0];
-            Assert.IsTrue(TryGetOwnClientConnection(hostCoreManager, unityTransportSockets, out Connection ownClientConnection), "The server holds no own client to kick.");
+            Assert.IsTrue(TryGetLocalClientConnection(hostCoreManager, unityTransportSockets, out Connection ownClientConnection), "The server holds no own client to kick.");
 
             MessageManager hostMessageManager = hostCoreManager.CoreManager.MessageManager;
             hostMessageManager.RegisterMessageHandler<UnityTransportPlayTestKickNotice>(OnKickNoticeReceived);
@@ -394,13 +394,13 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.IsFalse(IsClientConnected(hostCoreManager), "The kicked own client's link never dropped.");
             Assert.AreEqual(KickReason, _receivedKickReason, "The kick's reason did not reach the host's own client before its link dropped.");
             Assert.IsTrue(hostCoreManager.CoreManager.TransportManager.IsServerStarted, "The server stopped when it kicked its own client.");
-            Assert.IsFalse(TryGetOwnClientConnection(hostCoreManager, unityTransportSockets, out Connection _), "The server still holds the own client it kicked.");
+            Assert.IsFalse(TryGetLocalClientConnection(hostCoreManager, unityTransportSockets, out Connection _), "The server still holds the own client it kicked.");
 
             yield return WaitForTask(hostTransportManager.StartClientAsync());
             yield return WaitUntil(() => IsClientAuthenticated(hostCoreManager));
 
             Assert.IsTrue(IsClientAuthenticated(hostCoreManager), "The host's own client never authenticated again after rejoining.");
-            Assert.IsTrue(TryGetOwnClientConnection(hostCoreManager, unityTransportSockets, out Connection _), "The server does not report the rejoined client as its own.");
+            Assert.IsTrue(TryGetLocalClientConnection(hostCoreManager, unityTransportSockets, out Connection _), "The server does not report the rejoined client as its own.");
         }
 
         /// <summary>
@@ -545,7 +545,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             Transport clientTransport = clientTransportManager.Transports[0];
 
-            yield return WaitForTask(clientTransport.DisconnectLocalConnectionAsync(Invoker.Client));
+            yield return WaitForTask(clientTransport.DisconnectAsync(NetworkRole.Client));
             yield return WaitUntil(() => !IsClientConnected(clientCoreManager) && !TryGetRemoteClientConnection(serverCoreManager, out Connection _));
 
             Assert.IsFalse(IsClientConnected(clientCoreManager), "The client was still connected after disconnecting.");
@@ -684,7 +684,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(1, CountConnections(serverCoreManager), "The kick did not drop exactly one client.");
             Assert.AreNotEqual(IsClientConnected(udpClientCoreManager), IsClientConnected(webSocketClientCoreManager), "The kick did not leave exactly one client connected.");
 
-            yield return WaitForTask(serverSockets.DisconnectLocalConnectionAsync(Invoker.Server));
+            yield return WaitForTask(serverSockets.DisconnectAsync(NetworkRole.Server));
             yield return WaitUntil(() => !IsClientConnected(udpClientCoreManager) && !IsClientConnected(webSocketClientCoreManager));
 
             Assert.IsFalse(IsClientConnected(udpClientCoreManager), "The UDP client survived the server stopping.");
@@ -866,7 +866,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.IsTrue(serverSockets.IsRelayWebSocket, "The Relay data was not read as WebSocket.");
             Debug.Log($"MTU [Relay WebSocket] server transmission unit [{serverSockets.Configuration.MaximumTransmissionUnit}] bytes.");
 
-            yield return WaitForTask(serverSockets.DisconnectLocalConnectionAsync(Invoker.Server));
+            yield return WaitForTask(serverSockets.DisconnectAsync(NetworkRole.Server));
 
             Assert.IsFalse(serverCoreManager.CoreManager.TransportManager.IsServerStarted, "The WebSocket Relay server did not stop.");
         }
@@ -1025,7 +1025,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(0, _corruptedBytesMessageCount, "A message arrived with wrong bytes.");
             Assert.IsTrue(IsClientConnected(clientCoreManager), "The link dropped during the burst.");
             Assert.GreaterOrEqual(receivedTexts.Count, 1, "No unreliable message arrived during the burst.");
-            Assert.AreEqual(0, senderSockets.RefusedUnreliableSendCount, "The driver refused an unreliable send during the burst.");
+            Assert.AreEqual(0, senderSockets.FailedUnreliableSendCount, "The driver refused an unreliable send during the burst.");
         }
 
         /// <summary>
@@ -1149,7 +1149,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 for (int i = 0; i < FramesBeforeDisconnect; i++)
                     yield return null;
 
-                yield return WaitForTask(firstClientTransportManager.Transports[0].DisconnectLocalConnectionAsync(Invoker.Client));
+                yield return WaitForTask(firstClientTransportManager.Transports[0].DisconnectAsync(NetworkRole.Client));
                 yield return WaitUntil(() => !TryGetRemoteClientConnection(serverCoreManager, out Connection _));
             }
             finally
@@ -1247,14 +1247,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             }
 
             float arrivalSeconds = Time.realtimeSinceStartup - startSeconds;
-            Debug.Log($"[{nameof(UnityTransportPlayTests)}] bulk world state over [{addressing}]: [{(_clientReceivedLengths.Count > 0 ? _clientReceivedLengths[0] : 0)}] bytes in [{arrivalSeconds:F2}] s over [{frameCount}] frames, reliable window [{UnityTransportSockets.ReliableWindowSize}], peak managed memory [{(peakMemoryBytes - baselineMemoryBytes) / (1024 * 1024)}] MiB over the baseline, [{tickCountBeforeArrival}] unreliable messages received during the transfer, refused unreliable [{serverSockets.RefusedUnreliableSendCount}].");
+            Debug.Log($"[{nameof(UnityTransportPlayTests)}] bulk world state over [{addressing}]: [{(_clientReceivedLengths.Count > 0 ? _clientReceivedLengths[0] : 0)}] bytes in [{arrivalSeconds:F2}] s over [{frameCount}] frames, reliable window [{UnityTransportSockets.ReliableWindowSize}], peak managed memory [{(peakMemoryBytes - baselineMemoryBytes) / (1024 * 1024)}] MiB over the baseline, [{tickCountBeforeArrival}] unreliable messages received during the transfer, refused unreliable [{serverSockets.FailedUnreliableSendCount}].");
 
             Assert.AreEqual(1, _clientReceivedSequences.Count, "The world state did not arrive.");
             Assert.AreEqual(BulkMessageBytes, _clientReceivedLengths[0], "The world state did not arrive whole.");
             Assert.AreEqual(0, _corruptedBytesMessageCount, "The world state arrived with wrong bytes.");
             Assert.IsTrue(IsClientConnected(clientCoreManager), "The client's link dropped during the transfer.");
             Assert.Greater(tickCountBeforeArrival, 0, "No unreliable message reached the client during the transfer.");
-            Assert.AreEqual(0, serverSockets.RefusedUnreliableSendCount, "The driver refused an unreliable send during the transfer.");
+            Assert.AreEqual(0, serverSockets.FailedUnreliableSendCount, "The driver refused an unreliable send during the transfer.");
         }
 
         /// <summary>
@@ -1318,6 +1318,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             {
                 if (_traffic.IsServerSendQueued)
                     serverQueuedReceiveCount++;
+
                 if (_traffic.IsClientSendQueued)
                     clientQueuedReceiveCount++;
 
@@ -1347,8 +1348,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(_traffic.SentSmallPacketCount, clientReceived.SmallReliablePacketCount, "Not every small reliable packet of the server's reached the client.");
             Assert.Greater(serverReceived.UnreliablePacketCount, 0, "No unreliable packet of the client's reached the server.");
             Assert.Greater(clientReceived.UnreliablePacketCount, 0, "No unreliable packet of the server's reached the client.");
-            Assert.AreEqual(0, serverSockets.RefusedUnreliableSendCount, "The server's driver refused an unreliable send.");
-            Assert.AreEqual(0, clientSockets.RefusedUnreliableSendCount, "The client's driver refused an unreliable send.");
+            Assert.AreEqual(0, serverSockets.FailedUnreliableSendCount, "The server's driver refused an unreliable send.");
+            Assert.AreEqual(0, clientSockets.FailedUnreliableSendCount, "The client's driver refused an unreliable send.");
             Assert.IsTrue(IsClientConnected(clientCoreManager), "The link dropped during the traffic.");
         }
 
@@ -1505,7 +1506,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 if (isTimeout)
                     clientSockets.SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = 1, PacketLossChance = 1f });
                 else
-                    yield return WaitForTask(serverSockets.DisconnectLocalConnectionAsync(Invoker.Server));
+                    yield return WaitForTask(serverSockets.DisconnectAsync(NetworkRole.Server));
 
                 yield return WaitUntil(() => _clientDisconnectReason is not null && (!isTimeout || _remoteDepartureReason is not null));
             }
@@ -1649,7 +1650,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             UnityTransportSockets unityTransportSockets = (UnityTransportSockets)unityTransportManager.Transports[0];
 
             Assert.AreSame(unityTransportSockets, nucleusUnityTransport.Transport, "The component does not hold the transport it added.");
-            Assert.AreEqual(port, unityTransportSockets.Configuration.Port);
+            Assert.AreEqual(port, unityTransportSockets.Configuration.ServerPort);
             Assert.AreEqual(UnityTransportSockets.LocalhostText, unityTransportSockets.Configuration.BindAddress);
             Assert.AreEqual(4, (int)unityTransportSockets.Configuration.ConnectingTimeoutSeconds);
             Assert.AreEqual(9, (int)unityTransportSockets.Configuration.ConnectedTimeoutSeconds);
@@ -1666,26 +1667,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             Assert.AreEqual(UnityTransportAddressing.Udp, unityTransportSockets.Addressing, "The addressing was not forwarded.");
             Assert.AreEqual("127.0.0.1:4321", unityTransportSockets.RemoteAddress, "The remote address was not forwarded.");
-        }
-
-        /// <summary>
-        /// Adds a peer's transports, then has them simulate latency, before any of them starts.
-        /// </summary>
-        /// <param name="unityTransportManager">The peer's transport manager.</param>
-        /// <returns>The coroutine driving the wait.</returns>
-        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager) => EnableSimulatedLatency(unityTransportManager, SimulatedLatencyMilliseconds);
-
-        /// <summary>
-        /// Adds a peer's transports, then has them simulate a latency, before any of them starts.
-        /// </summary>
-        /// <param name="unityTransportManager">The peer's transport manager.</param>
-        /// <param name="latencyMilliseconds">The latency to add to each send, in milliseconds.</param>
-        /// <returns>The coroutine driving the wait.</returns>
-        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager, uint latencyMilliseconds)
-        {
-            yield return WaitForTask(unityTransportManager.EnsureAddedAsync());
-
-            unityTransportManager.SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = latencyMilliseconds });
         }
 
         /// <summary>
@@ -1714,6 +1695,235 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             {
                 serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestText>(OnServerTextReceived);
             }
+        }
+
+        /// <summary>
+        /// Receives and flushes the allocation case's traffic a frame at a time, sending nothing new, until a condition holds or
+        /// <see cref="MaximumWaitSeconds"/> passes.
+        /// </summary>
+        /// <param name="isDone">The condition.</param>
+        /// <returns>The coroutine driving the wait.</returns>
+        private IEnumerator DrainTraffic(Func<bool> isDone)
+        {
+            float deadlineSeconds = Time.realtimeSinceStartup + MaximumWaitSeconds;
+
+            while (!isDone() && Time.realtimeSinceStartup < deadlineSeconds)
+            {
+                _traffic.Receive();
+                _traffic.ReturnReceivedPackets();
+                _traffic.Flush();
+
+                yield return null;
+            }
+        }
+
+        /// <summary>
+        /// Records a bytes message the server received, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        private void OnServerBytesReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
+            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _serverReceivedSequences, _serverReceivedLengths, stride: 1);
+
+        /// <summary>
+        /// Records a bytes message the client received, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        private void OnClientBytesReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
+            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _clientReceivedSequences, _clientReceivedLengths, stride: 1);
+
+        /// <summary>
+        /// Records the bulk bytes message the client received, checking one byte in every <see cref="BulkCheckStride"/>, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        private void OnClientBulkReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
+            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _clientReceivedSequences, _clientReceivedLengths, BulkCheckStride);
+
+        /// <summary>
+        /// Records a received bytes message's number and length, counts it when its bytes are wrong, and returns its array to the pool.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestBytes">The message.</param>
+        /// <param name="receivedSequences">The numbers received so far, which this one is added to.</param>
+        /// <param name="receivedLengths">The lengths received so far, which this one is added to.</param>
+        /// <param name="stride">How many bytes apart the checked bytes are.</param>
+        private void RecordBytesMessage(in MessageContext messageContext, in UnityTransportPlayTestBytes unityTransportPlayTestBytes, List<int> receivedSequences, List<int> receivedLengths, int stride)
+        {
+            if (!IsBytesMessageIntact(unityTransportPlayTestBytes, stride))
+                _corruptedBytesMessageCount++;
+
+            receivedSequences.Add(unityTransportPlayTestBytes.Sequence);
+            receivedLengths.Add(unityTransportPlayTestBytes.Bytes.Count);
+
+            if (messageContext.IsDeserialized && unityTransportPlayTestBytes.Bytes.Array is not null)
+                TrackedArrayPool<byte>.Return(unityTransportPlayTestBytes.Bytes.Array, clearArray: false);
+        }
+
+        /// <summary>
+        /// Records a message the application logged.
+        /// </summary>
+        /// <param name="condition">The message.</param>
+        /// <param name="stackTrace">The stack trace.</param>
+        /// <param name="logType">The kind of message.</param>
+        private void OnLogMessageReceived(string condition, string stackTrace, LogType logType) => _loggedTexts.Add(condition);
+
+        /// <summary>
+        /// Records the reason the local client's link went down.
+        /// </summary>
+        /// <param name="connectionStateChange">The change.</param>
+        private void OnClientLocalStateChanged(ConnectionStateChange connectionStateChange)
+        {
+            if (connectionStateChange.NetworkRole is NetworkRole.Client && connectionStateChange.Connection.LocalState is LocalConnectionState.Disconnected)
+                _clientDisconnectReason = connectionStateChange.DisconnectReason;
+        }
+
+        /// <summary>
+        /// Records the reason a remote client departed the server.
+        /// </summary>
+        /// <param name="connectionStateChange">The change.</param>
+        private void OnServerRemoteStateChanged(ConnectionStateChange connectionStateChange)
+        {
+            if (connectionStateChange.Connection.RemoteState is RemoteConnectionState.Disconnected)
+                _remoteDepartureReason = connectionStateChange.DisconnectReason;
+        }
+
+        /// <summary>
+        /// Records the reason of a kick the client received.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestKickNotice">The notice.</param>
+        private void OnKickNoticeReceived(in MessageContext messageContext, UnityTransportPlayTestKickNotice unityTransportPlayTestKickNotice) => _receivedKickReason = unityTransportPlayTestKickNotice.Reason;
+
+        /// <summary>
+        /// Records the reason of a refusal the client received.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestDenyNotice">The notice.</param>
+        private void OnDenyNoticeReceived(in MessageContext messageContext, UnityTransportPlayTestDenyNotice unityTransportPlayTestDenyNotice) => _receivedKickReason = unityTransportPlayTestDenyNotice.Reason;
+
+        /// <summary>
+        /// Records the address of a client the filter was asked about, and refuses it.
+        /// </summary>
+        /// <param name="remoteAddress">Where the client connected from.</param>
+        /// <param name="connectPayload">The bytes the client sent with its request to connect.</param>
+        /// <returns><see langword="false"/>, always.</returns>
+        private bool OnConnectingClientFiltered(string remoteAddress, ReadOnlySpan<byte> connectPayload)
+        {
+            _filteredAddresses.Add(remoteAddress);
+
+            return false;
+        }
+
+        /// <summary>
+        /// Counts a client the server authenticated, unless it is the host's own.
+        /// </summary>
+        /// <param name="connection">The client.</param>
+        private void OnRemoteClientAuthenticated(Connection connection)
+        {
+            if (!_watchedServerSockets.IsLocalClientConnection(connection))
+                _remoteAuthenticatedCount++;
+        }
+
+        /// <summary>
+        /// Records a text the server received.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestText">The message.</param>
+        private void OnServerTextReceived(in MessageContext messageContext, UnityTransportPlayTestText unityTransportPlayTestText) => _serverReceivedTexts.Add(unityTransportPlayTestText.Text);
+
+        /// <summary>
+        /// Records a text the client received.
+        /// </summary>
+        /// <param name="messageContext">The context the message arrived in.</param>
+        /// <param name="unityTransportPlayTestText">The message.</param>
+        private void OnClientTextReceived(in MessageContext messageContext, UnityTransportPlayTestText unityTransportPlayTestText) => _clientReceivedTexts.Add(unityTransportPlayTestText.Text);
+
+        /// <summary>
+        /// Starts a server peer listening on a loopback port, then a client peer that joins it by address, and waits for the join.
+        /// </summary>
+        /// <param name="serverCoreManager">The server peer.</param>
+        /// <param name="clientCoreManager">The client peer.</param>
+        /// <param name="clientTransportManager">The client peer's transport manager.</param>
+        /// <returns>The coroutine driving the start.</returns>
+        private IEnumerator StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager clientTransportManager)
+        {
+            ushort port = ProbeFreePort();
+
+            serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
+            clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out clientTransportManager);
+
+            return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
+        }
+
+        /// <summary>
+        /// Creates an active peer carrying a core manager, a transport manager and the test transport, owned by the case.
+        /// </summary>
+        /// <param name="objectName">The name of the object.</param>
+        /// <param name="port">The port the server listens on.</param>
+        /// <param name="remoteAddress">The address the peer's client dials.</param>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <returns>The peer's core manager.</returns>
+        private UnityCoreManager NewPeer(string objectName, ushort port, string remoteAddress, out UnityTransportManager unityTransportManager) =>
+            NewPeer(objectName, port, remoteAddress, UnityTransportAddressing.Udp, secureCommonName: null, out unityTransportManager);
+
+        /// <summary>
+        /// Creates an active peer carrying a core manager, a transport manager and the test transport, owned by the case.
+        /// </summary>
+        /// <param name="objectName">The name of the object.</param>
+        /// <param name="port">The port the server listens on.</param>
+        /// <param name="remoteAddress">The address the peer's client dials.</param>
+        /// <param name="addressing">How the peer's server listens and its client dials.</param>
+        /// <param name="secureCommonName">The common name the peer's client expects, which also gives its server the test certificate, or <see langword="null"/> for a plain peer.</param>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <returns>The peer's core manager.</returns>
+        /// <remarks>The transport's settings are read when its manager first adds it, so a case may still change them on the transport component.</remarks>
+        private UnityCoreManager NewPeer(string objectName, ushort port, string remoteAddress, UnityTransportAddressing addressing, string secureCommonName, out UnityTransportManager unityTransportManager)
+        {
+            GameObject peerObject = new(objectName);
+            peerObject.SetActive(false);
+            _createdObjects.Add(peerObject);
+
+            UnityCoreManager unityCoreManager = peerObject.AddComponent<UnityCoreManager>();
+            unityTransportManager = peerObject.AddComponent<UnityTransportManager>();
+
+            UnityTransportPlayTestTransport playTestTransport = peerObject.AddComponent<UnityTransportPlayTestTransport>();
+            playTestTransport.Port = port;
+            playTestTransport.RemoteAddress = remoteAddress;
+            playTestTransport.Addressing = addressing;
+
+            if (secureCommonName is not null)
+            {
+                playTestTransport.ServerCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
+                playTestTransport.ServerPrivateKeyPem = UnityTransportPlayTestCertificate.PrivateKeyPem;
+                playTestTransport.ServerCommonName = secureCommonName;
+                playTestTransport.CaCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
+            }
+
+            peerObject.SetActive(true);
+
+            return unityCoreManager;
+        }
+
+        /// <summary>
+        /// Adds a peer's transports, then has them simulate latency, before any of them starts.
+        /// </summary>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <returns>The coroutine driving the wait.</returns>
+        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager) => EnableSimulatedLatency(unityTransportManager, SimulatedLatencyMilliseconds);
+
+        /// <summary>
+        /// Adds a peer's transports, then has them simulate a latency, before any of them starts.
+        /// </summary>
+        /// <param name="unityTransportManager">The peer's transport manager.</param>
+        /// <param name="latencyMilliseconds">The latency to add to each send, in milliseconds.</param>
+        /// <returns>The coroutine driving the wait.</returns>
+        private static IEnumerator EnableSimulatedLatency(UnityTransportManager unityTransportManager, uint latencyMilliseconds)
+        {
+            yield return WaitForTask(unityTransportManager.EnsureAddedAsync());
+
+            unityTransportManager.SetNetworkConditions(new NetworkConditions { LatencyMilliseconds = latencyMilliseconds });
         }
 
         /// <summary>
@@ -1837,70 +2047,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Receives and flushes the allocation case's traffic a frame at a time, sending nothing new, until a condition holds or
-        /// <see cref="MaximumWaitSeconds"/> passes.
-        /// </summary>
-        /// <param name="isDone">The condition.</param>
-        /// <returns>The coroutine driving the wait.</returns>
-        private IEnumerator DrainTraffic(Func<bool> isDone)
-        {
-            float deadlineSeconds = Time.realtimeSinceStartup + MaximumWaitSeconds;
-
-            while (!isDone() && Time.realtimeSinceStartup < deadlineSeconds)
-            {
-                _traffic.Receive();
-                _traffic.ReturnReceivedPackets();
-                _traffic.Flush();
-
-                yield return null;
-            }
-        }
-
-        /// <summary>
-        /// Records a bytes message the server received, and returns its array to the pool.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestBytes">The message.</param>
-        private void OnServerBytesReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
-            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _serverReceivedSequences, _serverReceivedLengths, stride: 1);
-
-        /// <summary>
-        /// Records a bytes message the client received, and returns its array to the pool.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestBytes">The message.</param>
-        private void OnClientBytesReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
-            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _clientReceivedSequences, _clientReceivedLengths, stride: 1);
-
-        /// <summary>
-        /// Records the bulk bytes message the client received, checking one byte in every <see cref="BulkCheckStride"/>, and returns its array to the pool.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestBytes">The message.</param>
-        private void OnClientBulkReceived(in MessageContext messageContext, UnityTransportPlayTestBytes unityTransportPlayTestBytes) =>
-            RecordBytesMessage(messageContext, unityTransportPlayTestBytes, _clientReceivedSequences, _clientReceivedLengths, BulkCheckStride);
-
-        /// <summary>
-        /// Records a received bytes message's number and length, counts it when its bytes are wrong, and returns its array to the pool.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestBytes">The message.</param>
-        /// <param name="receivedSequences">The numbers received so far, which this one is added to.</param>
-        /// <param name="receivedLengths">The lengths received so far, which this one is added to.</param>
-        /// <param name="stride">How many bytes apart the checked bytes are.</param>
-        private void RecordBytesMessage(in MessageContext messageContext, in UnityTransportPlayTestBytes unityTransportPlayTestBytes, List<int> receivedSequences, List<int> receivedLengths, int stride)
-        {
-            if (!IsBytesMessageIntact(unityTransportPlayTestBytes, stride))
-                _corruptedBytesMessageCount++;
-
-            receivedSequences.Add(unityTransportPlayTestBytes.Sequence);
-            receivedLengths.Add(unityTransportPlayTestBytes.Bytes.Count);
-
-            if (messageContext.IsDeserialized && unityTransportPlayTestBytes.Bytes.Array is not null)
-                TrackedArrayPool<byte>.Return(unityTransportPlayTestBytes.Bytes.Array, clearArray: false);
-        }
-
-        /// <summary>
         /// Builds Relay data that points at a loopback port nobody serves, with made-up bytes of the right lengths.
         /// </summary>
         /// <param name="isWebSocket">True for data that says the connection runs over WebSocket.</param>
@@ -1945,14 +2091,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Records a message the application logged.
-        /// </summary>
-        /// <param name="condition">The message.</param>
-        /// <param name="stackTrace">The stack trace.</param>
-        /// <param name="logType">The kind of message.</param>
-        private void OnLogMessageReceived(string condition, string stackTrace, LogType logType) => _loggedTexts.Add(condition);
-
-        /// <summary>
         /// Logs the driver's sizes per pipeline and the largest packets the engine handed either peer.
         /// </summary>
         /// <param name="label">The mode the sizes were measured in.</param>
@@ -1965,94 +2103,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             Debug.Log($"MTU [{label}] reliable pipeline: header [{reliableHeaderBytes}] bytes, payload [{reliablePayloadBytes}] bytes. Unreliable pipeline: header [{unreliableHeaderBytes}] bytes, payload [{unreliablePayloadBytes}] bytes. Engine transmission unit [{clientSockets.Configuration.MaximumTransmissionUnit}] bytes.");
             Debug.Log($"Largest packets: server reliable [{serverSockets.LargestReliablePacketBytes}], unreliable [{serverSockets.LargestUnreliablePacketBytes}]; client reliable [{clientSockets.LargestReliablePacketBytes}], unreliable [{clientSockets.LargestUnreliablePacketBytes}] bytes.");
-        }
-
-        /// <summary>
-        /// Records the reason the local client's link went down.
-        /// </summary>
-        /// <param name="connectionStateChange">The change.</param>
-        private void OnClientLocalStateChanged(ConnectionStateChange connectionStateChange)
-        {
-            if (connectionStateChange.Invoker is Invoker.Client && connectionStateChange.Connection.LocalState is LocalConnectionState.Disconnected)
-                _clientDisconnectReason = connectionStateChange.DisconnectReason;
-        }
-
-        /// <summary>
-        /// Records the reason a remote client departed the server.
-        /// </summary>
-        /// <param name="connectionStateChange">The change.</param>
-        private void OnServerRemoteStateChanged(ConnectionStateChange connectionStateChange)
-        {
-            if (connectionStateChange.Connection.RemoteState is RemoteConnectionState.Disconnected)
-                _remoteDepartureReason = connectionStateChange.DisconnectReason;
-        }
-
-        /// <summary>
-        /// Records the reason of a kick the client received.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestKickNotice">The notice.</param>
-        private void OnKickNoticeReceived(in MessageContext messageContext, UnityTransportPlayTestKickNotice unityTransportPlayTestKickNotice) => _receivedKickReason = unityTransportPlayTestKickNotice.Reason;
-
-        /// <summary>
-        /// Records the reason of a refusal the client received.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestDenyNotice">The notice.</param>
-        private void OnDenyNoticeReceived(in MessageContext messageContext, UnityTransportPlayTestDenyNotice unityTransportPlayTestDenyNotice) => _receivedKickReason = unityTransportPlayTestDenyNotice.Reason;
-
-        /// <summary>
-        /// Records the address of a client the filter was asked about, and refuses it.
-        /// </summary>
-        /// <param name="remoteAddress">Where the client connected from.</param>
-        /// <param name="connectPayload">The bytes the client sent with its request to connect.</param>
-        /// <returns><see langword="false"/>, always.</returns>
-        private bool OnConnectingClientFiltered(string remoteAddress, ReadOnlySpan<byte> connectPayload)
-        {
-            _filteredAddresses.Add(remoteAddress);
-
-            return false;
-        }
-
-        /// <summary>
-        /// Counts a client the server authenticated, unless it is the host's own.
-        /// </summary>
-        /// <param name="connection">The client.</param>
-        private void OnRemoteClientAuthenticated(Connection connection)
-        {
-            if (!_watchedServerSockets.IsOwnClientConnection(connection))
-                _remoteAuthenticatedCount++;
-        }
-
-        /// <summary>
-        /// Records a text the server received.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestText">The message.</param>
-        private void OnServerTextReceived(in MessageContext messageContext, UnityTransportPlayTestText unityTransportPlayTestText) => _serverReceivedTexts.Add(unityTransportPlayTestText.Text);
-
-        /// <summary>
-        /// Records a text the client received.
-        /// </summary>
-        /// <param name="messageContext">The context the message arrived in.</param>
-        /// <param name="unityTransportPlayTestText">The message.</param>
-        private void OnClientTextReceived(in MessageContext messageContext, UnityTransportPlayTestText unityTransportPlayTestText) => _clientReceivedTexts.Add(unityTransportPlayTestText.Text);
-
-        /// <summary>
-        /// Starts a server peer listening on a loopback port, then a client peer that joins it by address, and waits for the join.
-        /// </summary>
-        /// <param name="serverCoreManager">The server peer.</param>
-        /// <param name="clientCoreManager">The client peer.</param>
-        /// <param name="clientTransportManager">The client peer's transport manager.</param>
-        /// <returns>The coroutine driving the start.</returns>
-        private IEnumerator StartServerAndRemoteClient(out UnityCoreManager serverCoreManager, out UnityCoreManager clientCoreManager, out UnityTransportManager clientTransportManager)
-        {
-            ushort port = ProbeFreePort();
-
-            serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
-            clientCoreManager = NewPeer("UdpClient", port, $"127.0.0.1:{port}", out clientTransportManager);
-
-            return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
         }
 
         /// <summary>
@@ -2070,55 +2120,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             yield return WaitForTask(clientTransportManager.StartClientAsync());
             yield return WaitUntil(() => IsClientAuthenticated(clientCoreManager) && TryGetRemoteClientConnection(serverCoreManager, out Connection _));
-        }
-
-        /// <summary>
-        /// Creates an active peer carrying a core manager, a transport manager and the test transport, owned by the case.
-        /// </summary>
-        /// <param name="objectName">The name of the object.</param>
-        /// <param name="port">The port the server listens on.</param>
-        /// <param name="remoteAddress">The address the peer's client dials.</param>
-        /// <param name="unityTransportManager">The peer's transport manager.</param>
-        /// <returns>The peer's core manager.</returns>
-        private UnityCoreManager NewPeer(string objectName, ushort port, string remoteAddress, out UnityTransportManager unityTransportManager) =>
-            NewPeer(objectName, port, remoteAddress, UnityTransportAddressing.Udp, secureCommonName: null, out unityTransportManager);
-
-        /// <summary>
-        /// Creates an active peer carrying a core manager, a transport manager and the test transport, owned by the case.
-        /// </summary>
-        /// <param name="objectName">The name of the object.</param>
-        /// <param name="port">The port the server listens on.</param>
-        /// <param name="remoteAddress">The address the peer's client dials.</param>
-        /// <param name="addressing">How the peer's server listens and its client dials.</param>
-        /// <param name="secureCommonName">The common name the peer's client expects, which also gives its server the test certificate, or <see langword="null"/> for a plain peer.</param>
-        /// <param name="unityTransportManager">The peer's transport manager.</param>
-        /// <returns>The peer's core manager.</returns>
-        /// <remarks>The transport's settings are read when its manager first adds it, so a case may still change them on the transport component.</remarks>
-        private UnityCoreManager NewPeer(string objectName, ushort port, string remoteAddress, UnityTransportAddressing addressing, string secureCommonName, out UnityTransportManager unityTransportManager)
-        {
-            GameObject peerObject = new(objectName);
-            peerObject.SetActive(false);
-            _createdObjects.Add(peerObject);
-
-            UnityCoreManager unityCoreManager = peerObject.AddComponent<UnityCoreManager>();
-            unityTransportManager = peerObject.AddComponent<UnityTransportManager>();
-
-            UnityTransportPlayTestTransport playTestTransport = peerObject.AddComponent<UnityTransportPlayTestTransport>();
-            playTestTransport.Port = port;
-            playTestTransport.RemoteAddress = remoteAddress;
-            playTestTransport.Addressing = addressing;
-
-            if (secureCommonName is not null)
-            {
-                playTestTransport.ServerCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
-                playTestTransport.ServerPrivateKeyPem = UnityTransportPlayTestCertificate.PrivateKeyPem;
-                playTestTransport.ServerCommonName = secureCommonName;
-                playTestTransport.CaCertificatePem = UnityTransportPlayTestCertificate.CertificatePem;
-            }
-
-            peerObject.SetActive(true);
-
-            return unityCoreManager;
         }
 
         /// <summary>
@@ -2144,11 +2145,11 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <param name="unityTransportSockets">The server's transport.</param>
         /// <param name="ownClientConnection">The connection, when found.</param>
         /// <returns><see langword="true"/> when the server holds its own client.</returns>
-        private static bool TryGetOwnClientConnection(UnityCoreManager serverCoreManager, UnityTransportSockets unityTransportSockets, out Connection ownClientConnection)
+        private static bool TryGetLocalClientConnection(UnityCoreManager serverCoreManager, UnityTransportSockets unityTransportSockets, out Connection ownClientConnection)
         {
             foreach (Connection connection in serverCoreManager.CoreManager.TransportManager.ActiveConnections)
             {
-                if (!unityTransportSockets.IsOwnClientConnection(connection))
+                if (!unityTransportSockets.IsLocalClientConnection(connection))
                     continue;
 
                 ownClientConnection = connection;
@@ -2172,7 +2173,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         {
             foreach (Connection connection in serverCoreManager.CoreManager.TransportManager.ActiveConnections)
             {
-                if (unityTransportSockets.IsOwnClientConnection(connection))
+                if (unityTransportSockets.IsLocalClientConnection(connection))
                     continue;
 
                 remoteClientConnection = connection;
@@ -2247,6 +2248,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             if (task.IsFaulted)
                 throw task.Exception;
+
             if (!task.IsCompleted)
                 throw new TimeoutException($"A transport Task did not complete within {seconds} s.");
         }
@@ -2552,6 +2554,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
+        /// Reads a socket's private send queue.
+        /// </summary>
+        /// <param name="socket">The socket.</param>
+        /// <returns>The queue.</returns>
+        public static UnityTransportSendQueue GetSendQueue(object socket) =>
+            (UnityTransportSendQueue)socket.GetType().GetField("_sendQueue", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(socket);
+
+        /// <summary>
         /// Counts received packets by kind, returns every payload to its pool and empties the collection.
         /// </summary>
         /// <param name="receivedPackets">The received packets.</param>
@@ -2570,7 +2580,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
                 else if (IsSmallPacket(payload))
                     receivedPacketCounts.UnreliablePacketCount++;
 
-                incomingPacket.ReturnPayloadArray();
+                incomingPacket.Return();
             }
 
             receivedPackets.Clear();
@@ -2596,14 +2606,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Reads a socket's private send queue.
-        /// </summary>
-        /// <param name="socket">The socket.</param>
-        /// <returns>The queue.</returns>
-        public static UnityTransportSendQueue GetSendQueue(object socket) =>
-            (UnityTransportSendQueue)socket.GetType().GetField("_sendQueue", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(socket);
-
-        /// <summary>
         /// Binds a protected method of a socket to a delegate.
         /// </summary>
         /// <typeparam name="T0">The delegate type, whose signature the method's matches.</typeparam>
@@ -2612,6 +2614,17 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <returns>The delegate, bound to <paramref name="socket"/>.</returns>
         private static T0 BindSocketMethod<T0>(object socket, string methodName) where T0 : Delegate =>
             (T0)Delegate.CreateDelegate(typeof(T0), socket, socket.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic));
+
+        /// <summary>
+        /// Hands one packet to a socket's protected send.
+        /// </summary>
+        /// <param name="outgoingPacket">The packet.</param>
+        private delegate void SendPacketHandler(OutgoingPacket outgoingPacket);
+        /// <summary>
+        /// Drains a socket's received packets through its protected receive.
+        /// </summary>
+        /// <param name="receivedPackets">The collection receiving the packets.</param>
+        private delegate void ReceivePacketsHandler(ref List<IncomingPacket> receivedPackets);
 
         /// <summary>
         /// The packets one socket has received, by kind.
@@ -2640,17 +2653,6 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             public bool IsEveryReliablePacketReceived(int sentSplitPacketCount, int sentSmallPacketCount) =>
                 SplitPacketCount == sentSplitPacketCount && SmallReliablePacketCount == sentSmallPacketCount;
         }
-
-        /// <summary>
-        /// Hands one packet to a socket's protected send.
-        /// </summary>
-        /// <param name="outgoingPacket">The packet.</param>
-        private delegate void SendPacketHandler(OutgoingPacket outgoingPacket);
-        /// <summary>
-        /// Drains a socket's received packets through its protected receive.
-        /// </summary>
-        /// <param name="receivedPackets">The collection receiving the packets.</param>
-        private delegate void ReceivePacketsHandler(ref List<IncomingPacket> receivedPackets);
     }
 
     /// <summary>

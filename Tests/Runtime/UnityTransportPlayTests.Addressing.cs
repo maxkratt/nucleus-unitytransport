@@ -47,7 +47,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
 
             UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
-            serverSockets.SetBindAddress("::");
+            serverSockets.TrySetBindAddress("::");
             serverSockets.ConnectingClientFilter = OnConnectingClientFilteredByAddress;
 
             yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);

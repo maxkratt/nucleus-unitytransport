@@ -62,12 +62,12 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             }
 
             Assert.Greater(_sendFailedCalls.Count, 0, "No unreliable send was refused, so the burst never filled the queue.");
-            Assert.AreEqual(_sendFailedCalls.Count, senderSockets.RefusedUnreliableSendCount, "The refusals were not counted exactly as often as they were raised.");
-            Assert.AreEqual(0, senderSockets.RefusedReliableSendCount, "An unreliable refusal was counted as a reliable one.");
+            Assert.AreEqual(_sendFailedCalls.Count, senderSockets.FailedUnreliableSendCount, "The refusals were not counted exactly as often as they were raised.");
+            Assert.AreEqual(0, senderSockets.FailedReliableSendCount, "An unreliable refusal was counted as a reliable one.");
 
             foreach (SendFailedCall sendFailedCall in _sendFailedCalls)
             {
-                Assert.AreEqual(isClientSending ? Invoker.Client : Invoker.Server, sendFailedCall.Invoker, "The refusal named the wrong half.");
+                Assert.AreEqual(isClientSending ? NetworkRole.Client : NetworkRole.Server, sendFailedCall.NetworkRole, "The refusal named the wrong half.");
                 Assert.AreSame(senderConnection, sendFailedCall.Connection, "The refusal named the wrong Connection.");
                 Assert.AreEqual(Channel.Unreliable, sendFailedCall.Channel, "The refusal named the wrong channel.");
                 Assert.AreEqual(StatusCode.NetworkSendQueueFull, sendFailedCall.StatusCode, "The refusal named the wrong reason.");
@@ -115,9 +115,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             }
 
             Assert.AreEqual(1, _sendFailedCalls.Count, "The refusal was not raised exactly once.");
-            Assert.AreEqual(1, senderSockets.RefusedReliableSendCount, "The refusal was not counted exactly once.");
-            Assert.AreEqual(0, senderSockets.RefusedUnreliableSendCount, "A reliable refusal was counted as an unreliable one.");
-            Assert.AreEqual(isClientSending ? Invoker.Client : Invoker.Server, _sendFailedCalls[0].Invoker, "The refusal named the wrong half.");
+            Assert.AreEqual(1, senderSockets.FailedReliableSendCount, "The refusal was not counted exactly once.");
+            Assert.AreEqual(0, senderSockets.FailedUnreliableSendCount, "A reliable refusal was counted as an unreliable one.");
+            Assert.AreEqual(isClientSending ? NetworkRole.Client : NetworkRole.Server, _sendFailedCalls[0].NetworkRole, "The refusal named the wrong half.");
             Assert.AreSame(senderConnection, _sendFailedCalls[0].Connection, "The refusal named the wrong Connection.");
             Assert.AreEqual(Channel.Reliable, _sendFailedCalls[0].Channel, "The refusal named the wrong channel.");
             Assert.AreEqual(StatusCode.NetworkSendQueueFull, _sendFailedCalls[0].StatusCode, "The refusal named the wrong reason.");
@@ -167,18 +167,18 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             Assert.AreEqual(BurstMessageCount, receivedSequences.Count, "Not every message of the burst arrived.");
             Assert.AreEqual(0, _sendFailedCalls.Count, "A packet that was only queued raised a refusal.");
-            Assert.AreEqual(0, senderSockets.RefusedReliableSendCount, "A packet that was only queued was counted as refused.");
+            Assert.AreEqual(0, senderSockets.FailedReliableSendCount, "A packet that was only queued was counted as refused.");
             Assert.IsTrue(IsClientConnected(clientCoreManager), "The link dropped during the burst.");
         }
 
         /// <summary>
         /// Records one refusal the transport raised.
         /// </summary>
-        /// <param name="invoker">Which half was sending.</param>
+        /// <param name="networkRole">Which half was sending.</param>
         /// <param name="connection">Who the packet was for.</param>
         /// <param name="channel">The channel it was sent on.</param>
         /// <param name="statusCode">Unity Transport's reason.</param>
-        private void OnSendFailed(Invoker invoker, Connection connection, Channel channel, StatusCode statusCode) => _sendFailedCalls.Add(new(invoker, connection, channel, statusCode));
+        private void OnSendFailed(NetworkRole networkRole, Connection connection, Channel channel, StatusCode statusCode) => _sendFailedCalls.Add(new(networkRole, connection, channel, statusCode));
 
         /// <summary>
         /// One refusal as <see cref="UnityTransportSockets.SendFailed"/> raised it.
@@ -188,7 +188,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             /// <summary>
             /// Which half of the transport was sending.
             /// </summary>
-            public readonly Invoker Invoker;
+            public readonly NetworkRole NetworkRole;
             /// <summary>
             /// Who the packet was for.
             /// </summary>
@@ -205,13 +205,13 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             /// <summary>
             /// Creates a new instance.
             /// </summary>
-            /// <param name="invoker">Which half was sending.</param>
+            /// <param name="networkRole">Which half was sending.</param>
             /// <param name="connection">Who the packet was for.</param>
             /// <param name="channel">The channel it was sent on.</param>
             /// <param name="statusCode">Unity Transport's reason.</param>
-            public SendFailedCall(Invoker invoker, Connection connection, Channel channel, StatusCode statusCode)
+            public SendFailedCall(NetworkRole networkRole, Connection connection, Channel channel, StatusCode statusCode)
             {
-                Invoker = invoker;
+                NetworkRole = networkRole;
                 Connection = connection;
                 Channel = channel;
                 StatusCode = statusCode;

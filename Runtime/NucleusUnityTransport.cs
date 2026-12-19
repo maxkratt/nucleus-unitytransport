@@ -53,7 +53,7 @@ namespace Nucleus.Integrations.UnityTransport
                 _bindAddress = value;
 
                 if (_unityTransportSockets is not null)
-                    _unityTransportSockets.SetBindAddress(value);
+                    _unityTransportSockets.TrySetBindAddress(value);
             }
         }
         /// <summary>
@@ -143,7 +143,12 @@ namespace Nucleus.Integrations.UnityTransport
         /// The fewest connections the inspector lets a server accept.
         /// </summary>
         /// <remarks>Zero is left out because the engine reads it as <see cref="ServerConfiguration.UnsetMaximumConnections"/>, any number.</remarks>
-        public const uint MinimumMaximumConnections = 1;
+        public const uint MaximumConnectionsFloor = 1;
+        /// <summary>
+        /// Renamed to <see cref="MaximumConnectionsFloor"/>.
+        /// </summary>
+        [Obsolete("MinimumMaximumConnections was renamed to MaximumConnectionsFloor; use MaximumConnectionsFloor instead.")]
+        public const uint MinimumMaximumConnections = MaximumConnectionsFloor;
         /// <summary>
         /// Which protocols a server listens on and a client dials.
         /// </summary>
@@ -244,7 +249,7 @@ namespace Nucleus.Integrations.UnityTransport
         private UnityTransportSockets _unityTransportSockets;
 
         /// <inheritdoc/>
-        public override async Task<Transport> AddToAsync(CoreManager coreManager)
+        public override async Task<Transport> AddTransportAsync(CoreManager coreManager)
         {
             _unityTransportSockets = (UnityTransportSockets)await coreManager.TransportManager.AddTransportAsync<UnityTransportSockets>();
 
@@ -255,7 +260,7 @@ namespace Nucleus.Integrations.UnityTransport
             _unityTransportSockets.RelayJoinCode = _relayJoinCode;
             _unityTransportSockets.ConnectingClientFilter = _connectingClientFilter;
             _unityTransportSockets.SetPort(_port);
-            _unityTransportSockets.SetBindAddress(_bindAddress);
+            _unityTransportSockets.TrySetBindAddress(_bindAddress);
             _unityTransportSockets.Configuration.ConnectingTimeoutSeconds = _connectingTimeoutSeconds;
             _unityTransportSockets.Configuration.ConnectedTimeoutSeconds = _idleTimeoutSeconds;
             _unityTransportSockets.SetMaximumConnections(_maximumConnections);
@@ -270,7 +275,7 @@ namespace Nucleus.Integrations.UnityTransport
 #else
         /// <inheritdoc/>
         /// <remarks>Unity Transport is not available here, so there is no transport to add; the transport manager logs the refusal and skips it.</remarks>
-        public override Task<Transport> AddToAsync(CoreManager coreManager) => throw new InvalidOperationException(UnityTransportMissingText);
+        public override Task<Transport> AddTransportAsync(CoreManager coreManager) => throw new InvalidOperationException(UnityTransportMissingText);
 #endif
     }
 }

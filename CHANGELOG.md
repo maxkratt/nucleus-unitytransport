@@ -1,5 +1,11 @@
 # Changelog
 
+## Nucleus Unity Transport 0.7.1
+Requires Nucleus 0.8.0.
+- Follows the Nucleus 0.8.0 renames: the transport overrides `AddTransportAsync`, `DeinitializeAsync`, `TrySetBindAddress` and `OnLocalClientLinkStateChanged`, and reads `Configuration.ServerPort`, `NetworkRole` and `Connection.SocketId`.
+- `UnityTransportSessionHost.IsHostingLinkUp` and `IsJoinedLinkUp` are now `IsHosting` and `IsJoined`, `UnityTransportSockets.RefusedReliableSendCount` and `RefusedUnreliableSendCount` are now `FailedReliableSendCount` and `FailedUnreliableSendCount`, and `NucleusUnityTransport.MinimumMaximumConnections` is now `MaximumConnectionsFloor`. The old names still work, marked obsolete.
+- Samples: `SampleGUI.BeginPanel` and `EndPanel` are now `StartPanel` and `StopPanel`.
+
 ## Nucleus Unity Transport 0.7.0
 - Added `UnityTransportSockets.ConnectPayload`: up to 1,300 bytes a client sends when it connects (a build version, a ticket). Works over UDP, WebSocket and Relay. Under Relay every client has the Relay server's address, so this is how you tell them apart.
 - `ConnectingClientFilter` now takes the payload as a second argument: `bool (string remoteAddress, ReadOnlySpan<byte> connectPayload)`.

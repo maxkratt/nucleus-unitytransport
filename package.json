@@ -1,9 +1,9 @@
 {
   "name": "com.maxkratt.nucleus.unitytransport",
   "displayName": "Nucleus Unity Transport",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "unity": "6000.5",
-  "description": "Unity Transport transport for the Nucleus netcode engine: UDP, WebSocket for WebGL clients, and Unity Relay. Host migration through a Newfarm directory. Requires Nucleus 0.6.0 or later in Assets/Nucleus.",
+  "description": "Unity Transport transport for the Nucleus netcode engine: UDP, WebSocket for WebGL clients, and Unity Relay. Host migration through a Newfarm directory. Requires Nucleus 0.8.0 or later in Assets/Nucleus.",
   "license": "MIT",
   "licensesUrl": "https://github.com/maxkratt/nucleus-unitytransport/blob/master/LICENSE.md",
   "documentationUrl": "https://github.com/maxkratt/nucleus-unitytransport/blob/master/README.md",

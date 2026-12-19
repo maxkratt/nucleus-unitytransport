@@ -36,9 +36,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         private const int LateJoinSystemCount = 50;
         /// <summary>
-        /// The width of each late join system's label, in kibibytes.
+        /// The width of each late join system's label, in kilobytes.
         /// </summary>
-        private const int LabelKibibytes = 64;
+        private const int LabelKilobytes = 64;
         /// <summary>
         /// How many times the world state's own size the server may send for a late join.
         /// </summary>
@@ -98,7 +98,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
                 Assert.IsTrue(IsClientAuthenticated(serverCoreManager), "The host's own client never authenticated.");
                 Assert.IsTrue(serverCoreManager.CoreManager.TransportManager.TryGetServerConnection(out clientToServerConnection), "The host's client holds no server connection.");
-                Assert.IsTrue(TryGetOwnClientConnection(serverCoreManager, (UnityTransportSockets)hostTransportManager.Transports[0], out serverToClientConnection), "The server does not report the host's client as its own.");
+                Assert.IsTrue(TryGetLocalClientConnection(serverCoreManager, (UnityTransportSockets)hostTransportManager.Transports[0], out serverToClientConnection), "The server does not report the host's client as its own.");
             }
             else
             {
@@ -190,7 +190,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.GreaterOrEqual(_burstArrivedFrame, 0, "The reliable burst never arrived.");
             Assert.GreaterOrEqual(_probeArrivedFrame, 0, "The unreliable message never arrived.");
             Assert.Less(_probeArrivedFrame, _burstArrivedFrame, "The unreliable message waited behind the reliable burst.");
-            Assert.AreEqual(0, ((UnityTransportSockets)serverCoreManager.GetComponent<UnityTransportManager>().Transports[0]).RefusedUnreliableSendCount, "The driver refused the unreliable message.");
+            Assert.AreEqual(0, ((UnityTransportSockets)serverCoreManager.GetComponent<UnityTransportManager>().Transports[0]).FailedUnreliableSendCount, "The driver refused the unreliable message.");
         }
 
         /// <summary>
@@ -250,8 +250,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             uint[] systemIds = new uint[LateJoinSystemCount];
             string[] labels = new string[LateJoinSystemCount];
-            System.Random random = new(LabelKibibytes);
-            char[] characters = new char[LabelKibibytes * 1024];
+            System.Random random = new(LabelKilobytes);
+            char[] characters = new char[LabelKilobytes * 1024];
 
             for (int systemIndex = 0; systemIndex < LateJoinSystemCount; systemIndex++)
             {
@@ -275,12 +275,12 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitUntil(() => CountLabelsHeld(client, systemIds, labels) == LateJoinSystemCount, LateJoinSeconds);
 
             int heldCount = CountLabelsHeld(client, systemIds, labels);
-            long stateBytes = (long)LateJoinSystemCount * LabelKibibytes * 1024;
+            long stateBytes = (long)LateJoinSystemCount * LabelKilobytes * 1024;
             long sentBytes = server.TransportManager.TotalBytesSent - sentBytesBeforeJoin;
             double sentToStateRatio = (double)sentBytes / stateBytes;
-            string joinSummary = $"[{LateJoinSystemCount}] x [{LabelKibibytes}] KiB: held [{heldCount}] after [{Time.realtimeSinceStartup - joinStartedSeconds:F1}] s, state [{stateBytes}] bytes, sent [{sentBytes}] ({sentToStateRatio:F2}x).";
+            string joinSummary = $"[{LateJoinSystemCount}] x [{LabelKilobytes}] KiB: held [{heldCount}] after [{Time.realtimeSinceStartup - joinStartedSeconds:F1}] s, state [{stateBytes}] bytes, sent [{sentBytes}] ({sentToStateRatio:F2}x).";
 
-            Debug.Log($"[{nameof(UnityTransportPlayTests)}] late join {joinSummary}");
+            Debug.Log($"[{nameof(UnityTransportPlayTests)}] late join [{joinSummary}].");
 
             Assert.AreEqual(LateJoinSystemCount, heldCount, joinSummary);
             Assert.LessOrEqual(sentToStateRatio, MaximumSentToStateRatio, joinSummary);
@@ -297,12 +297,12 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             unityTransportSockets.ApplyCommandLineArguments(new CommandLineArguments(new[] { "game.exe", $"-{UnityTransportSockets.AddressArgument}", "203.0.113.7:7777", $"-{Transport.PortArgument}", "7778" }));
 
             Assert.AreEqual("203.0.113.7:7777", unityTransportSockets.RemoteAddress, "The address argument was not applied.");
-            Assert.AreEqual(7778, unityTransportSockets.Configuration.Port, "The port argument was not applied.");
+            Assert.AreEqual(7778, unityTransportSockets.Configuration.ServerPort, "The port argument was not applied.");
 
             unityTransportSockets.ApplyCommandLineArguments(new CommandLineArguments(new[] { $"--{UnityTransportSockets.AddressArgument}=game.example.com" }));
 
             Assert.AreEqual("game.example.com", unityTransportSockets.RemoteAddress, "The address argument in its equals form was not applied.");
-            Assert.AreEqual(7778, unityTransportSockets.Configuration.Port, "An address argument changed the port.");
+            Assert.AreEqual(7778, unityTransportSockets.Configuration.ServerPort, "An address argument changed the port.");
         }
 
         /// <summary>

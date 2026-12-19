@@ -49,7 +49,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
         /// </summary>
         private string _remoteAddressText = string.Empty;
         /// <summary>
-        /// The bound transport manager, watched for this peer's connections connecting or stopping.
+        /// The linked transport manager, watched for this peer's connections connecting or stopping.
         /// </summary>
         private TransportManager _transportManager;
         /// <summary>
@@ -92,9 +92,9 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
         /// </summary>
         private void Awake()
         {
-            if (_unityTransportManager == null || _nucleusUnityTransport == null || NucleusUnity.BoundCoreManager is null)
+            if (_unityTransportManager == null || _nucleusUnityTransport == null || NucleusUnity.CoreManager is null)
             {
-                Debug.LogError($"[{nameof(QuickStartPanel)}] needs its [{nameof(UnityTransportManager)}] and [{nameof(NucleusUnityTransport)}] set, and a bound CoreManager.");
+                Debug.LogError($"[{nameof(QuickStartPanel)}] needs its [{nameof(UnityTransportManager)}] and [{nameof(NucleusUnityTransport)}] set, and a linked CoreManager.");
                 enabled = false;
 
                 return;
@@ -107,7 +107,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
             _protocolIndex = (int)UnityTransportAddressing.WebSocket;
 #endif
 
-            _transportManager = NucleusUnity.BoundCoreManager.TransportManager;
+            _transportManager = NucleusUnity.CoreManager.TransportManager;
             _transportManager.ConnectionLocalStateChanged += OnConnectionLocalStateChanged;
         }
 
@@ -125,7 +125,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
         /// </summary>
         private void OnGUI()
         {
-            SampleGUI.BeginPanel(_guiSkin, 364f, "Quick Start");
+            SampleGUI.StartPanel(_guiSkin, 364f, "Quick Start");
             GUILayout.Label(_statusText);
 
             if (_isStarted)
@@ -133,7 +133,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
                 if (GUILayout.Button("Leave"))
                     Leave();
 
-                SampleGUI.EndPanel();
+                SampleGUI.StopPanel();
 
                 return;
             }
@@ -157,7 +157,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
             if (GUILayout.Button("Join"))
                 Join();
 
-            SampleGUI.EndPanel();
+            SampleGUI.StopPanel();
         }
 
         /// <summary>
@@ -234,7 +234,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
             if (!_isStarted)
                 return;
 
-            if (connectionStateChange.Invoker is Invoker.Server)
+            if (connectionStateChange.NetworkRole is NetworkRole.Server)
             {
                 if (connectionStateChange.Connection.LocalState is LocalConnectionState.Disconnected)
                     Leave("The server stopped. Is the port in use?");
@@ -242,7 +242,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.QuickStart
                 return;
             }
 
-            if (_isServer || connectionStateChange.Invoker is not Invoker.Client)
+            if (_isServer || connectionStateChange.NetworkRole is not NetworkRole.Client)
                 return;
 
             switch (connectionStateChange.Connection.LocalState)

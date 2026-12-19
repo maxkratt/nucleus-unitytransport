@@ -40,7 +40,7 @@ namespace Nucleus.Integrations.UnityTransport
         public delegate bool ConnectingClientFilterHandler(string remoteAddress, ReadOnlySpan<byte> connectPayload);
         /// <summary>
         /// A message this transport's server or client handed Unity Transport was refused, and counted in
-        /// <see cref="RefusedReliableSendCount"/> or <see cref="RefusedUnreliableSendCount"/>.
+        /// <see cref="FailedReliableSendCount"/> or <see cref="FailedUnreliableSendCount"/>.
         /// </summary>
         /// <remarks>
         /// Raised on the network loop thread, from inside the send or the drain of waiting reliable bytes. A refused unreliable packet is
@@ -56,17 +56,17 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// Handler for the <see cref="SendFailed"/> event.
         /// </summary>
-        /// <param name="invoker">Which half of this transport was sending.</param>
+        /// <param name="networkRole">Which half of this transport was sending.</param>
         /// <param name="connection">Who the packet was for: the client on a server, or the server's Connection on a client.</param>
         /// <param name="channel">The channel it was sent on.</param>
         /// <param name="statusCode">Unity Transport's reason for refusing it.</param>
-        public delegate void SendFailedHandler(Invoker invoker, Connection connection, Channel channel, StatusCode statusCode);
+        public delegate void SendFailedHandler(NetworkRole networkRole, Connection connection, Channel channel, StatusCode statusCode);
         /// <summary>
         /// The address and port a client connects to, such as <c>203.0.113.7:7777</c> or <c>[2001:db8::7]:7777</c>.
         /// </summary>
         /// <remarks>
         /// <see langword="null"/> or empty joins this peer's own running server in process, and refuses to start when it runs none.
-        /// Without a port, <see cref="Configuration.Port"/> is used, and <c>localhost</c> is the IPv4 loopback; any other text that is not
+        /// Without a port, <see cref="Configuration.ServerPort"/> is used, and <c>localhost</c> is the IPv4 loopback; any other text that is not
         /// an IP address is a host name the driver looks up, and a failed lookup is logged. A peer running its own server always joins
         /// that server and ignores this. Ignored under <see cref="UnityTransportAddressing.Relay"/>, which dials the Relay server in
         /// <see cref="RelayServerData"/>. A secure WebSocket client on WebGL connects to <see cref="ServerCommonName"/> and uses only the
@@ -180,12 +180,22 @@ namespace Nucleus.Integrations.UnityTransport
         /// How many unreliable sends Unity Transport has refused since this transport was added, each of which was dropped.
         /// </summary>
         /// <remarks>Counted when <see cref="SendFailed"/> is raised, so a send to a link that is already gone is not.</remarks>
-        public int RefusedUnreliableSendCount { get; private set; }
+        public int FailedUnreliableSendCount { get; private set; }
         /// <summary>
         /// How many reliable sends Unity Transport refused since this transport was added, each of which closed its link.
         /// </summary>
         /// <remarks>Counted when <see cref="SendFailed"/> is raised, so a send to a link that is already gone is not, and one queued behind a full window is not either.</remarks>
-        public int RefusedReliableSendCount { get; private set; }
+        public int FailedReliableSendCount { get; private set; }
+        /// <summary>
+        /// The former name of <see cref="FailedReliableSendCount"/>.
+        /// </summary>
+        [Obsolete("RefusedReliableSendCount was renamed to FailedReliableSendCount; use FailedReliableSendCount instead.")]
+        public int RefusedReliableSendCount => FailedReliableSendCount;
+        /// <summary>
+        /// The former name of <see cref="FailedUnreliableSendCount"/>.
+        /// </summary>
+        [Obsolete("RefusedUnreliableSendCount was renamed to FailedUnreliableSendCount; use FailedUnreliableSendCount instead.")]
+        public int RefusedUnreliableSendCount => FailedUnreliableSendCount;
         /// <summary>
         /// The largest reliable packet the engine has handed this transport since it was added, in bytes.
         /// </summary>
@@ -218,6 +228,10 @@ namespace Nucleus.Integrations.UnityTransport
         /// <remarks>Unity Transport sets no constant: the payload must fit a single message, whose room depends on the protocol, and 1300 bytes is what its documentation gives as safe on all of them.</remarks>
         public const int MaximumConnectPayloadBytes = 1300;
         /// <summary>
+        /// The <see cref="WebSocketPath"/> that Unity Transport uses unless told otherwise.
+        /// </summary>
+        public const string DefaultWebSocketPath = "/";
+        /// <summary>
         /// Raised when <see cref="RelayJoinCode"/> is set, which a Relay host migration waiting for it answers by opening its session.
         /// </summary>
         internal event RelayJoinCodeChangedHandler RelayJoinCodeChanged;
@@ -247,10 +261,6 @@ namespace Nucleus.Integrations.UnityTransport
 #else
         internal static readonly bool IsWebGlPlayer = false;
 #endif
-        /// <summary>
-        /// The <see cref="WebSocketPath"/> that Unity Transport uses unless told otherwise.
-        /// </summary>
-        public const string DefaultWebSocketPath = "/";
         /// <summary>
         /// The name read as the IPv4 loopback address wherever an address is accepted; any other text that is not an IP address is a host name the driver looks up.
         /// </summary>
@@ -314,10 +324,10 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <inheritdoc/>
-        public override bool IsLocalTransport() => false;
+        public override bool IsOfflineTransport() => false;
 
         /// <inheritdoc/>
-        public override void SetPort(ushort port) => Configuration.Port = port;
+        public override void SetPort(ushort port) => Configuration.ServerPort = port;
 
         /// <inheritdoc/>
         /// <remarks>Applied to clients arriving after the call; clients already admitted stay.</remarks>
@@ -325,7 +335,7 @@ namespace Nucleus.Integrations.UnityTransport
 
         /// <inheritdoc/>
         /// <remarks>Used by the server only. Empty or <see langword="null"/> listens on every IPv4 interface.</remarks>
-        public override bool SetBindAddress(string bindAddress)
+        public override bool TrySetBindAddress(string bindAddress)
         {
             if (string.IsNullOrEmpty(bindAddress))
             {
@@ -398,9 +408,9 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <inheritdoc/>
-        public override async Task ShutdownAsync()
+        public override async Task DeinitializeAsync()
         {
-            await base.ShutdownAsync();
+            await base.DeinitializeAsync();
 
             if (!_isStepCallbackRegistered)
                 return;
@@ -544,6 +554,150 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
+        /// Gets the largest packet the server accepts from a client: <see cref="MaximumClientPacketBytes"/>, or the engine's own limit
+        /// when it is unset.
+        /// </summary>
+        /// <returns>The limit in bytes, or <see cref="UnsetMaximumClientPacketBytes"/> for none.</returns>
+        internal uint GetMaximumClientPacketBytes()
+        {
+            if (MaximumClientPacketBytes is not UnsetMaximumClientPacketBytes)
+                return MaximumClientPacketBytes;
+
+            ClientLimits clientLimits = CoreManager.ServerManager.ClientLimits;
+
+            if (!clientLimits.Enabled || clientLimits.MaximumPacketBytes == ClientLimits.UnsetLimit)
+                return UnsetMaximumClientPacketBytes;
+
+            return (uint)clientLimits.MaximumPacketBytes;
+        }
+
+        /// <summary>
+        /// Counts a packet Unity Transport refused and raises <see cref="SendFailed"/>, keeping a handler that throws from breaking the send it was raised from.
+        /// </summary>
+        /// <param name="networkRole">Which half of this transport was sending.</param>
+        /// <param name="connection">Who the packet was for.</param>
+        /// <param name="channel">The channel it was sent on.</param>
+        /// <param name="statusCode">Unity Transport's reason for refusing it.</param>
+        /// <remarks>A reason that says the link is already gone is neither counted nor raised, because the driver's report of the close is on its way.</remarks>
+        internal void NotifySendFailed(NetworkRole networkRole, Connection connection, Channel channel, StatusCode statusCode)
+        {
+            if (statusCode is StatusCode.NetworkIdMismatch or StatusCode.NetworkVersionMismatch or StatusCode.NetworkStateMismatch)
+                return;
+
+            if (channel is Channel.Reliable)
+                FailedReliableSendCount++;
+            else
+                FailedUnreliableSendCount++;
+
+            try
+            {
+                SendFailed?.Invoke(networkRole, connection, channel, statusCode);
+            }
+            catch (Exception exception)
+            {
+                Logger<UnityTransportSockets>.LogError($"A [{nameof(SendFailed)}] handler threw: [{exception}].");
+            }
+        }
+
+        /// <summary>
+        /// Changes a socket's local Connection state, logging when the engine refuses.
+        /// </summary>
+        /// <param name="transportManager">The socket's TransportManager.</param>
+        /// <param name="networkRole">The role to move.</param>
+        /// <param name="localConnectionState">The state to move to.</param>
+        /// <param name="connection">The role's Connection.</param>
+        /// <returns><see langword="true"/> when the role is in that state afterwards.</returns>
+        /// <param name="disconnectReason">Why the link went down, for a change to Disconnected, or <see langword="null"/> for none.</param>
+        internal static bool TryChangeLocalState(TransportManager transportManager, NetworkRole networkRole, LocalConnectionState localConnectionState, Connection connection, string disconnectReason = null)
+        {
+            ConnectionStateChangeResult connectionStateChangeResult = transportManager.SetLocalConnectionState(networkRole, localConnectionState, connection, disconnectReason);
+
+            if (connectionStateChangeResult is ConnectionStateChangeResult.Success or ConnectionStateChangeResult.AlreadyInState)
+                return true;
+
+            Logger<UnityTransportSockets>.LogError($"The {networkRole} could not be moved to [{localConnectionState}]: [{connectionStateChangeResult}].");
+
+            return false;
+        }
+
+        /// <summary>
+        /// Walks a socket's local Connection down through disconnecting to disconnected, unless it is already there.
+        /// </summary>
+        /// <param name="transportManager">The socket's TransportManager.</param>
+        /// <param name="networkRole">The role to move.</param>
+        /// <param name="connection">The role's Connection.</param>
+        /// <param name="disconnectReason">Why the link went down, given to the game with the final change, or <see langword="null"/> for none.</param>
+        internal static void ChangeLocalStateToDisconnected(TransportManager transportManager, NetworkRole networkRole, Connection connection, string disconnectReason = null)
+        {
+            if (connection.LocalState is LocalConnectionState.Disconnected)
+                return;
+
+            // Connecting goes straight down: passing through Disconnecting is for a link that was up.
+            if (connection.LocalState is LocalConnectionState.Connected)
+                TryChangeLocalState(transportManager, networkRole, LocalConnectionState.Disconnecting, connection);
+
+            TryChangeLocalState(transportManager, networkRole, LocalConnectionState.Disconnected, connection, disconnectReason);
+        }
+
+        /// <summary>
+        /// Gets the plain-words reason a link closed from the other end or from a timeout, which is also what the game is told.
+        /// </summary>
+        /// <param name="disconnectReason">The reason the driver reported.</param>
+        /// <returns>The text, or <see langword="null"/> when the driver's reason has none.</returns>
+        /// <remarks>The texts are constants, so a close allocates no string.</remarks>
+        internal static string GetCloseText(DisconnectReason disconnectReason) => disconnectReason switch
+        {
+            DisconnectReason.Timeout => "nothing heard within the connected timeout",
+            DisconnectReason.MaxConnectionAttempts => "the server never answered within the connecting timeout",
+            DisconnectReason.ClosedByRemote => "closed by the other end (on a client: kicked, refused, server full or server stopped)",
+            DisconnectReason.AuthenticationFailure => "DTLS or TLS authentication failed",
+            DisconnectReason.ProtocolError => "Unity Transport protocol error",
+            DisconnectReason.HostNotFound => "host name not found",
+            _ => null
+        };
+
+        /// <summary>
+        /// Logs why a link closed from the other end or from a timeout.
+        /// </summary>
+        /// <param name="subject">What closed, as the line names it, such as <c>A client</c>.</param>
+        /// <param name="disconnectReason">The reason the driver reported.</param>
+        /// <remarks>Only closes this peer did not ask for are logged, so a deliberate stop stays quiet.</remarks>
+        internal static void LogClosed(string subject, DisconnectReason disconnectReason)
+        {
+            string text = GetCloseText(disconnectReason);
+            string ending = text is null ? "." : $" {text}.";
+
+            Logger<UnityTransportSockets>.LogInformation($"{subject} closed: [{disconnectReason}]{ending}");
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Records the packet's size, then routes it to the sending role's socket.</remarks>
+        protected override void OnSendPacket(OutgoingPacket outgoingPacket)
+        {
+            RecordPacketSize(outgoingPacket.Channel, outgoingPacket.Payload.Count);
+
+            base.OnSendPacket(outgoingPacket);
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Adds <see cref="AddressArgument"/> and <see cref="AddressingArgument"/>.</remarks>
+        protected override void OnApplyCommandLineArguments(CommandLineArguments commandLineArguments)
+        {
+            base.OnApplyCommandLineArguments(commandLineArguments);
+
+            if (commandLineArguments.TryGetValue(AddressArgument, out string address))
+                RemoteAddress = address;
+
+            if (!commandLineArguments.TryGetValue(AddressingArgument, out string addressingText))
+                return;
+
+            if (Enum.TryParse(addressingText, ignoreCase: true, out UnityTransportAddressing addressing) && Enum.IsDefined(typeof(UnityTransportAddressing), addressing))
+                Addressing = addressing;
+            else
+                Logger<UnityTransportSockets>.LogError($"The launch argument [{AddressingArgument}] value [{addressingText}] is not one of [{string.Join(", ", Enum.GetNames(typeof(UnityTransportAddressing)))}].");
+        }
+
+        /// <summary>
         /// Gets <see cref="WebSocketPath"/> as Unity Transport accepts it.
         /// </summary>
         /// <returns>The path, <see cref="DefaultWebSocketPath"/> when none is set, and always with a leading slash.</returns>
@@ -580,150 +734,6 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="chance">The chance, where one that is not a number counts as zero.</param>
         /// <returns>The percentage, clamped to 0 through 100.</returns>
         private static float ToPercent(float chance) => float.IsNaN(chance) ? 0f : Math.Clamp(chance * 100f, 0f, 100f);
-
-        /// <summary>
-        /// Changes a socket's local Connection state, logging when the engine refuses.
-        /// </summary>
-        /// <param name="transportManager">The socket's TransportManager.</param>
-        /// <param name="invoker">The role to move.</param>
-        /// <param name="localConnectionState">The state to move to.</param>
-        /// <param name="connection">The role's Connection.</param>
-        /// <returns><see langword="true"/> when the role is in that state afterwards.</returns>
-        /// <param name="disconnectReason">Why the link went down, for a change to Disconnected, or <see langword="null"/> for none.</param>
-        internal static bool ChangeLocalState(TransportManager transportManager, Invoker invoker, LocalConnectionState localConnectionState, Connection connection, string disconnectReason = null)
-        {
-            ConnectionStateChangeResult connectionStateChangeResult = transportManager.ChangeLocalConnectionState(invoker, localConnectionState, connection, disconnectReason);
-
-            if (connectionStateChangeResult is ConnectionStateChangeResult.Success or ConnectionStateChangeResult.AlreadyInState)
-                return true;
-
-            Logger<UnityTransportSockets>.LogError($"The {invoker} could not be moved to [{localConnectionState}]: [{connectionStateChangeResult}].");
-
-            return false;
-        }
-
-        /// <summary>
-        /// Walks a socket's local Connection down through disconnecting to disconnected, unless it is already there.
-        /// </summary>
-        /// <param name="transportManager">The socket's TransportManager.</param>
-        /// <param name="invoker">The role to move.</param>
-        /// <param name="connection">The role's Connection.</param>
-        /// <param name="disconnectReason">Why the link went down, given to the game with the final change, or <see langword="null"/> for none.</param>
-        internal static void ChangeLocalStateToDisconnected(TransportManager transportManager, Invoker invoker, Connection connection, string disconnectReason = null)
-        {
-            if (connection.LocalState is LocalConnectionState.Disconnected)
-                return;
-
-            // Connecting goes straight down: passing through Disconnecting is for a link that was up.
-            if (connection.LocalState is LocalConnectionState.Connected)
-                ChangeLocalState(transportManager, invoker, LocalConnectionState.Disconnecting, connection);
-
-            ChangeLocalState(transportManager, invoker, LocalConnectionState.Disconnected, connection, disconnectReason);
-        }
-
-        /// <summary>
-        /// Gets the plain-words reason a link closed from the other end or from a timeout, which is also what the game is told.
-        /// </summary>
-        /// <param name="disconnectReason">The reason the driver reported.</param>
-        /// <returns>The text, or <see langword="null"/> when the driver's reason has none.</returns>
-        /// <remarks>The texts are constants, so a close allocates no string.</remarks>
-        internal static string GetCloseText(DisconnectReason disconnectReason) => disconnectReason switch
-        {
-            DisconnectReason.Timeout => "nothing heard within the connected timeout",
-            DisconnectReason.MaxConnectionAttempts => "the server never answered within the connecting timeout",
-            DisconnectReason.ClosedByRemote => "closed by the other end (on a client: kicked, refused, server full or server stopped)",
-            DisconnectReason.AuthenticationFailure => "DTLS or TLS authentication failed",
-            DisconnectReason.ProtocolError => "Unity Transport protocol error",
-            DisconnectReason.HostNotFound => "host name not found",
-            _ => null
-        };
-
-        /// <summary>
-        /// Logs why a link closed from the other end or from a timeout.
-        /// </summary>
-        /// <param name="subject">What closed, as the line names it, such as <c>A client</c>.</param>
-        /// <param name="disconnectReason">The reason the driver reported.</param>
-        /// <remarks>Only closes this peer did not ask for are logged, so a deliberate stop stays quiet.</remarks>
-        internal static void LogClosed(string subject, DisconnectReason disconnectReason)
-        {
-            string text = GetCloseText(disconnectReason);
-            string ending = text is null ? "." : $" {text}.";
-
-            Logger<UnityTransportSockets>.LogInformation($"{subject} closed: [{disconnectReason}]{ending}");
-        }
-
-        /// <summary>
-        /// Gets the largest packet the server accepts from a client: <see cref="MaximumClientPacketBytes"/>, or the engine's own limit
-        /// when it is unset.
-        /// </summary>
-        /// <returns>The limit in bytes, or <see cref="UnsetMaximumClientPacketBytes"/> for none.</returns>
-        internal uint GetMaximumClientPacketBytes()
-        {
-            if (MaximumClientPacketBytes is not UnsetMaximumClientPacketBytes)
-                return MaximumClientPacketBytes;
-
-            ClientLimits clientLimits = CoreManager.ServerManager.ClientLimits;
-
-            if (!clientLimits.Enabled || clientLimits.MaximumPacketBytes == ClientLimits.UnsetLimit)
-                return UnsetMaximumClientPacketBytes;
-
-            return (uint)clientLimits.MaximumPacketBytes;
-        }
-
-        /// <inheritdoc/>
-        /// <remarks>Records the packet's size, then routes it to the sending role's socket.</remarks>
-        protected override void OnSendPacket(OutgoingPacket outgoingPacket)
-        {
-            RecordPacketSize(outgoingPacket.Channel, outgoingPacket.Payload.Count);
-
-            base.OnSendPacket(outgoingPacket);
-        }
-
-        /// <inheritdoc/>
-        /// <remarks>Adds <see cref="AddressArgument"/> and <see cref="AddressingArgument"/>.</remarks>
-        protected override void OnApplyCommandLineArguments(CommandLineArguments commandLineArguments)
-        {
-            base.OnApplyCommandLineArguments(commandLineArguments);
-
-            if (commandLineArguments.TryGetValue(AddressArgument, out string address))
-                RemoteAddress = address;
-
-            if (!commandLineArguments.TryGetValue(AddressingArgument, out string addressingText))
-                return;
-
-            if (Enum.TryParse(addressingText, ignoreCase: true, out UnityTransportAddressing addressing) && Enum.IsDefined(typeof(UnityTransportAddressing), addressing))
-                Addressing = addressing;
-            else
-                Logger<UnityTransportSockets>.LogError($"The launch argument [{AddressingArgument}] value [{addressingText}] is not one of [{string.Join(", ", Enum.GetNames(typeof(UnityTransportAddressing)))}].");
-        }
-
-        /// <summary>
-        /// Counts a packet Unity Transport refused and raises <see cref="SendFailed"/>, keeping a handler that throws from breaking the send it was raised from.
-        /// </summary>
-        /// <param name="invoker">Which half of this transport was sending.</param>
-        /// <param name="connection">Who the packet was for.</param>
-        /// <param name="channel">The channel it was sent on.</param>
-        /// <param name="statusCode">Unity Transport's reason for refusing it.</param>
-        /// <remarks>A reason that says the link is already gone is neither counted nor raised, because the driver's report of the close is on its way.</remarks>
-        internal void NotifySendFailed(Invoker invoker, Connection connection, Channel channel, StatusCode statusCode)
-        {
-            if (statusCode is StatusCode.NetworkIdMismatch or StatusCode.NetworkVersionMismatch or StatusCode.NetworkStateMismatch)
-                return;
-
-            if (channel is Channel.Reliable)
-                RefusedReliableSendCount++;
-            else
-                RefusedUnreliableSendCount++;
-
-            try
-            {
-                SendFailed?.Invoke(invoker, connection, channel, statusCode);
-            }
-            catch (Exception exception)
-            {
-                Logger<UnityTransportSockets>.LogError($"A [{nameof(SendFailed)}] handler threw: [{exception}].");
-            }
-        }
 
         /// <summary>
         /// Records the size of a packet the engine handed either socket.
