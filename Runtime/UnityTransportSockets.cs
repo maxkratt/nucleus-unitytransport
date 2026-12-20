@@ -615,7 +615,7 @@ namespace Nucleus.Integrations.UnityTransport
             if (connectionStateChangeResult is ConnectionStateChangeResult.Success or ConnectionStateChangeResult.AlreadyInState)
                 return true;
 
-            Logger<UnityTransportSockets>.LogError($"The {networkRole} could not be moved to [{localConnectionState}]: [{connectionStateChangeResult}].");
+            Logger<UnityTransportSockets>.LogError($"The [{networkRole}] could not be moved to [{localConnectionState}]: [{connectionStateChangeResult}].");
 
             return false;
         }

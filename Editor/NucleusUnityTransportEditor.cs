@@ -338,7 +338,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             if (!maximumConnectionsSerializedProperty.hasMultipleDifferentValues && maximumConnectionsSerializedProperty.uintValue < NucleusUnityTransport.MaximumConnectionsFloor)
                 maximumConnectionsSerializedProperty.uintValue = NucleusUnityTransport.MaximumConnectionsFloor;
 
-            DrawKilobyteField(serializedObject.FindProperty("_maximumClientPacketBytes"), "Maximum Client Packet", "KiB");
+            DrawKilobyteField(serializedObject.FindProperty("_maximumClientPacketBytes"), "Maximum Client Packet", "KB");
         }
 
         /// <summary>
@@ -500,7 +500,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// </summary>
         /// <param name="bytesSerializedProperty">The <see cref="uint"/> property holding the count in bytes.</param>
         /// <param name="label">The label, used in place of the property's name.</param>
-        /// <param name="unit">The unit, such as "KiB".</param>
+        /// <param name="unit">The unit, such as "KB".</param>
         private static void DrawKilobyteField(SerializedProperty bytesSerializedProperty, string label, string unit)
         {
             Rect rowRect = EditorGUILayout.GetControlRect();

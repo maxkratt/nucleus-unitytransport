@@ -367,7 +367,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator Host_KicksOwnClientWithAReason_ClientReceivesTheReasonAndRejoins()
+        public IEnumerator Host_KicksLocalClientWithAReason_ClientReceivesTheReasonAndRejoins()
         {
             UnityCoreManager hostCoreManager = NewPeer("UdpHost", ProbeFreePort(), remoteAddress: null, out UnityTransportManager hostTransportManager);
 
@@ -375,14 +375,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitUntil(() => IsClientAuthenticated(hostCoreManager));
 
             UnityTransportSockets unityTransportSockets = (UnityTransportSockets)hostTransportManager.Transports[0];
-            Assert.IsTrue(TryGetLocalClientConnection(hostCoreManager, unityTransportSockets, out Connection ownClientConnection), "The server holds no own client to kick.");
+            Assert.IsTrue(TryGetLocalClientConnection(hostCoreManager, unityTransportSockets, out Connection localClientConnection), "The server holds no own client to kick.");
 
             MessageManager hostMessageManager = hostCoreManager.CoreManager.MessageManager;
             hostMessageManager.RegisterMessageHandler<UnityTransportPlayTestKickNotice>(OnKickNoticeReceived);
 
             try
             {
-                ownClientConnection.Kick(new UnityTransportPlayTestKickNotice { Reason = KickReason });
+                localClientConnection.Kick(new UnityTransportPlayTestKickNotice { Reason = KickReason });
 
                 yield return WaitUntil(() => !IsClientConnected(hostCoreManager));
             }
@@ -2143,21 +2143,21 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         /// <param name="serverCoreManager">The server peer.</param>
         /// <param name="unityTransportSockets">The server's transport.</param>
-        /// <param name="ownClientConnection">The connection, when found.</param>
+        /// <param name="localClientConnection">The connection, when found.</param>
         /// <returns><see langword="true"/> when the server holds its own client.</returns>
-        private static bool TryGetLocalClientConnection(UnityCoreManager serverCoreManager, UnityTransportSockets unityTransportSockets, out Connection ownClientConnection)
+        private static bool TryGetLocalClientConnection(UnityCoreManager serverCoreManager, UnityTransportSockets unityTransportSockets, out Connection localClientConnection)
         {
             foreach (Connection connection in serverCoreManager.CoreManager.TransportManager.ActiveConnections)
             {
                 if (!unityTransportSockets.IsLocalClientConnection(connection))
                     continue;
 
-                ownClientConnection = connection;
+                localClientConnection = connection;
 
                 return true;
             }
 
-            ownClientConnection = null;
+            localClientConnection = null;
 
             return false;
         }

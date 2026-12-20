@@ -584,7 +584,7 @@ namespace Nucleus.Integrations.UnityTransport
             }
             catch (Exception exception)
             {
-                Logger<UnityTransportSessionHost>.LogWarning($"The {operationName} that ran past its budget later failed: [{exception.Message}].");
+                Logger<UnityTransportSessionHost>.LogWarning($"The [{operationName}] that ran past its budget later failed: [{exception.Message}].");
             }
         }
 

@@ -84,7 +84,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator TryGetLinkStatus_HostsOwnClient_HasNoLink()
+        public IEnumerator TryGetLinkStatus_HostsLocalClient_HasNoLink()
         {
             UnityCoreManager hostCoreManager = NewPeer("Host", ProbeFreePort(), remoteAddress: null, out UnityTransportManager hostTransportManager);
 
@@ -93,8 +93,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             UnityTransportSockets hostSockets = (UnityTransportSockets)hostTransportManager.Transports[0];
 
-            Assert.IsTrue(TryGetLocalClientConnection(hostCoreManager, hostSockets, out Connection ownClientConnection), "The server does not report the host's client as its own.");
-            Assert.IsFalse(hostSockets.TryGetLinkStatus(ownClientConnection, out UnityTransportLinkStatus _), "The host's own client, paired in process, had a link.");
+            Assert.IsTrue(TryGetLocalClientConnection(hostCoreManager, hostSockets, out Connection localClientConnection), "The server does not report the host's client as its own.");
+            Assert.IsFalse(hostSockets.TryGetLinkStatus(localClientConnection, out UnityTransportLinkStatus _), "The host's own client, paired in process, had a link.");
             Assert.IsTrue(hostCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The host holds no server connection.");
             Assert.IsFalse(hostSockets.TryGetLinkStatus(serverConnection, out UnityTransportLinkStatus _), "The host's own client had a link by its server Connection.");
         }

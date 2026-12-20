@@ -51,7 +51,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// The pieces of a 256 KiB packet and a packet of one piece are read and joined without allocating, once the pool holds arrays of their sizes.
+        /// The pieces of a 256 KB packet and a packet of one piece are read and joined without allocating, once the pool holds arrays of their sizes.
         /// </summary>
         [Test]
         public void ReliablePieces_JoinedOnceWarm_AllocateNothing()

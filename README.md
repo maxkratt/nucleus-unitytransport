@@ -85,7 +85,7 @@ Clients are not authenticated by certificate. A browser page served over `https`
 | Setting | Default | What it does |
 |---|---|---|
 | Maximum Connections | `250` | The most clients the server accepts at once; a full server refuses at accept. A host's own client takes one place. At least 1 here; the engine's 0 (any number) is reachable from code. |
-| Maximum Client Packet | 0 (engine limit) | Shown in KiB. The largest packet, a split reliable one included, a client may send the server. A client past it is logged and disconnected, checked before the packet is joined. Zero uses the engine's `ClientLimits.MaximumPacketBytes` while `ServerManager.ClientLimits` is enabled, and no limit otherwise. It never limits what a client receives. |
+| Maximum Client Packet | 0 (engine limit) | Shown in KB. The largest packet, a split reliable one included, a client may send the server. A client past it is logged and disconnected, checked before the packet is joined. Zero uses the engine's `ClientLimits.MaximumPacketBytes` while `ServerManager.ClientLimits` is enabled, and no limit otherwise. It never limits what a client receives. |
 
 ### Advanced
 
@@ -149,7 +149,7 @@ It needs Nucleus Pro and a [Newfarm](https://github.com/FirstGearGames/Newfarm) 
 2. Leave **Directory Address** and **Directory Port** at the public directory (`newfarm.nucleus-networking.com:47778`), or point them at your own.
 3. Start and join exactly as you would without it.
 
-Once the server is running it opens a session with the directory, and every player that joins is told which session it is in. A host that stops its server or quits hands the session on at once. If the server cannot open its session, `hostMigration.Migration.SessionOpenFailed` is raised with a `SessionOpenResult` saying why, the game carries on without host migration, and `await hostMigration.Migration.OpenSessionAsync()` tries again. `hostMigration.TrySurrenderHosting()` hands hosting to someone else on purpose. `Migration` also raises `Promoted`, `Rejoined` and `Abandoned`, and a player joining after a handover can call `hostMigration.JoinSessionAsync(sessionId)` with the `SessionId` read on any player already in it.
+Once the server is running it opens a session with the directory, and every player that joins is told which session it is in. A host that stops its server or quits hands the session on at once. If the server cannot open its session, `hostMigration.Migration.SessionOpenFailed` is raised with a `SessionOpenResult` saying why, the game carries on without host migration, and `await hostMigration.Migration.OpenSessionAsync()` tries again. `hostMigration.TrySurrenderHosting()` hands hosting to someone else on purpose. `Migration` also raises `Promoted`, `Rejoined` and `Abandoned`, and a player joining after a handover can call `hostMigration.TryJoinAsync(sessionId)` with the `SessionId` read on any player already in it.
 
 Over UDP or WebSocket the host advertises **Hosted Address** and its port. Leave it empty to use the bind address, or this machine's own IPv4 address, which only reaches players on the same network; a host behind a router sets its public address with a forwarded port. Every player who might take over needs a reachable address.
 

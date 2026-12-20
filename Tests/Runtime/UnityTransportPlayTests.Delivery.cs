@@ -75,20 +75,20 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
         /// <summary>
         /// Reliable and unreliable messages sent both ways between a client and its server each arrive on the channel they were sent on,
-        /// the reliable ones in the order they were sent and the unreliable ones exactly once, for a remote client and for the host's own client.
+        /// the reliable ones in the order they were sent and the unreliable ones exactly once, for a remote client and for the host's local client.
         /// </summary>
-        /// <param name="isHostOwnClient">True to run the client as the host's own client, false for a remote client.</param>
+        /// <param name="isHostLocalClient">True to run the client as the host's local client, false for a remote client.</param>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator Channels_SentBothWays_EachArrivesOnItsChannelAndReliableInOrder([Values(false, true)] bool isHostOwnClient)
+        public IEnumerator Channels_SentBothWays_EachArrivesOnItsChannelAndReliableInOrder([Values(false, true)] bool isHostLocalClient)
         {
             UnityCoreManager serverCoreManager;
             UnityCoreManager clientCoreManager;
             Connection clientToServerConnection;
             Connection serverToClientConnection;
 
-            if (isHostOwnClient)
+            if (isHostLocalClient)
             {
                 serverCoreManager = NewPeer("Host", ProbeFreePort(), remoteAddress: null, out UnityTransportManager hostTransportManager);
                 clientCoreManager = serverCoreManager;
@@ -118,7 +118,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             serverMessageManager.RegisterMessageHandler<UnityTransportPlayTestSequencedMessage>(OnSequencedMessageReceived);
 
             // A host's own client shares the server's message manager, so the one handler serves both directions.
-            if (!isHostOwnClient)
+            if (!isHostLocalClient)
                 clientMessageManager.RegisterMessageHandler<UnityTransportPlayTestSequencedMessage>(OnSequencedMessageReceived);
 
             try
@@ -140,7 +140,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             {
                 serverMessageManager.UnregisterMessageHandler<UnityTransportPlayTestSequencedMessage>(OnSequencedMessageReceived);
 
-                if (!isHostOwnClient)
+                if (!isHostLocalClient)
                     clientMessageManager.UnregisterMessageHandler<UnityTransportPlayTestSequencedMessage>(OnSequencedMessageReceived);
             }
 
@@ -278,7 +278,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             long stateBytes = (long)LateJoinSystemCount * LabelKilobytes * 1024;
             long sentBytes = server.TransportManager.TotalBytesSent - sentBytesBeforeJoin;
             double sentToStateRatio = (double)sentBytes / stateBytes;
-            string joinSummary = $"[{LateJoinSystemCount}] x [{LabelKilobytes}] KiB: held [{heldCount}] after [{Time.realtimeSinceStartup - joinStartedSeconds:F1}] s, state [{stateBytes}] bytes, sent [{sentBytes}] ({sentToStateRatio:F2}x).";
+            string joinSummary = $"[{LateJoinSystemCount}] x [{LabelKilobytes}] KB: held [{heldCount}] after [{Time.realtimeSinceStartup - joinStartedSeconds:F1}] s, state [{stateBytes}] bytes, sent [{sentBytes}] ({sentToStateRatio:F2}x).";
 
             Debug.Log($"[{nameof(UnityTransportPlayTests)}] late join [{joinSummary}].");
 
