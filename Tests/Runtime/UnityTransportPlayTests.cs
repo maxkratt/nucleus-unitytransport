@@ -347,7 +347,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator Host_OwnClient_JoinsInProcess([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket, UnityTransportAddressing.UdpAndWebSocket)] UnityTransportAddressing addressing)
+        public IEnumerator Host_LocalClient_JoinsInProcess([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket, UnityTransportAddressing.UdpAndWebSocket)] UnityTransportAddressing addressing)
         {
             UnityCoreManager hostCoreManager = NewPeer("Host", ProbeFreePort(), remoteAddress: null, addressing, secureCommonName: null, out UnityTransportManager hostTransportManager);
 
@@ -1445,7 +1445,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.IsTrue(clientCoreManager.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection), "The client holds no server connection.");
 
             UnityTransportClientSocket clientSocket = ((UnityTransportSockets)clientTransportManager.Transports[0]).ClientSocket;
-            Assert.IsTrue(clientSocket.TryGetLinkStatus(out UnityTransportLinkStatus startStatus), "The client has no link to read.");
+            Assert.IsTrue(clientSocket.TryGetConnectionStatus(out UnityTransportConnectionStatus startStatus), "The client has no link to read.");
 
             float deadlineSeconds = Time.realtimeSinceStartup + ResendTrafficSeconds;
 
@@ -1459,7 +1459,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             // The acknowledgements of the last packets are still on their way, which a resend would not wait for.
             yield return WaitSeconds(ResendLatencyMilliseconds * 3f / 1000f);
 
-            Assert.IsTrue(clientSocket.TryGetLinkStatus(out UnityTransportLinkStatus endStatus), "The client's link was lost.");
+            Assert.IsTrue(clientSocket.TryGetConnectionStatus(out UnityTransportConnectionStatus endStatus), "The client's link was lost.");
 
             uint packetsSent = endStatus.ReliablePacketsSent - startStatus.ReliablePacketsSent;
             uint packetsResent = endStatus.ReliablePacketsResent - startStatus.ReliablePacketsResent;

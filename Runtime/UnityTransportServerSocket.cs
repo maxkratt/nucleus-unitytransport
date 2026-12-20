@@ -188,11 +188,11 @@ namespace Nucleus.Integrations.UnityTransport
         /// Reads Unity Transport's live status of the link carrying a remote client.
         /// </summary>
         /// <param name="connection">The remote client.</param>
-        /// <param name="linkStatus">The status, when the client has a connected link to read.</param>
+        /// <param name="connectionStatus">The status, when the client has a connected link to read.</param>
         /// <returns><see langword="true"/> when the client rides a connected driver link; this peer's own client has none.</returns>
-        internal bool TryGetLinkStatus(Connection connection, out UnityTransportLinkStatus linkStatus)
+        internal bool TryGetConnectionStatus(Connection connection, out UnityTransportConnectionStatus connectionStatus)
         {
-            linkStatus = default;
+            connectionStatus = default;
 
             if (!IsListening || !_networkConnectionsByConnection.TryGetValue(connection, out NetworkConnection networkConnection) || !networkConnection.IsCreated || _departedNetworkConnections.Contains(networkConnection))
                 return false;
@@ -203,7 +203,7 @@ namespace Nucleus.Integrations.UnityTransport
             if (driver.GetConnectionState(networkConnection) is not NetworkConnection.State.Connected)
                 return false;
 
-            linkStatus = new(driver.GetConnectionStatistics(networkConnection), _sendQueue.GetQueuedBytes(networkConnection));
+            connectionStatus = new(driver.GetConnectionStatistics(networkConnection), _sendQueue.GetQueuedBytes(networkConnection));
 
             return true;
         }

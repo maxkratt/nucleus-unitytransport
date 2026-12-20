@@ -7,13 +7,13 @@ namespace Nucleus.Integrations.UnityTransport
     /// Unity Transport's live view of one link: its round trip time and its reliable pipeline's counters, and what this transport still has queued on it.
     /// </summary>
     /// <remarks>
-    /// Read through <see cref="UnityTransportSockets.TryGetLinkStatus"/>. Unity Transport measures all of it on the reliable pipeline, so
+    /// Read through <see cref="UnityTransportSockets.TryGetConnectionStatus"/>. Unity Transport measures all of it on the reliable pipeline, so
     /// the latency figures stay at zero until the link has sent reliable packets and heard them acknowledged, and they follow the reliable
     /// traffic only. There is no packet loss figure: the unreliable channel rides a pipeline that numbers nothing, so Unity Transport
     /// cannot count its losses. The reliable counters count from the start of the link, and a resend or a drop there is the closest
     /// sign of loss. Reading the status allocates nothing.
     /// </remarks>
-    public readonly struct UnityTransportLinkStatus
+    public readonly struct UnityTransportConnectionStatus
     {
         /// <summary>
         /// The latest round trip time measured on the link, in milliseconds.
@@ -67,7 +67,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         /// <param name="connectionStatistics">The statistics the driver reported for the link.</param>
         /// <param name="queuedReliableBytes">The reliable bytes this transport holds back for the link.</param>
-        internal UnityTransportLinkStatus(in ConnectionStatistics connectionStatistics, uint queuedReliableBytes)
+        internal UnityTransportConnectionStatus(in ConnectionStatistics connectionStatistics, uint queuedReliableBytes)
         {
             LatencyMilliseconds = connectionStatistics.Latency.Current;
             SmoothedLatencyMilliseconds = connectionStatistics.Latency.SmoothedCurrent;

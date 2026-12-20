@@ -191,12 +191,12 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
                 yield return WaitForTask(noJoinerTask);
 
-                unityTransportSessionHost.RelayJoiner = OnRelayJoinThrown;
+                unityTransportSessionHost.RelayJoiner = JoinRelayUnreachableAsync;
                 throwingJoinTask = unityTransportSessionHost.JoinAsync(RelayJoinCode, SessionHostTimeoutMilliseconds);
 
                 yield return WaitForTask(throwingJoinTask);
 
-                unityTransportSessionHost.RelayJoiner = OnRelayJoinCodeUnknown;
+                unityTransportSessionHost.RelayJoiner = JoinRelayCodeUnknownAsync;
                 unknownJoinCodeTask = unityTransportSessionHost.JoinAsync(RelayJoinCode, SessionHostTimeoutMilliseconds);
 
                 yield return WaitForTask(unknownJoinCodeTask);
@@ -211,7 +211,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             Assert.AreEqual(SessionHostResult.LocalFailure, throwingJoinTask.Result, "A join callback that threw was blamed on the host.");
             Assert.AreEqual(SessionHostResult.CredentialRefused, unknownJoinCodeTask.Result, "A join code that leads nowhere was not reported as unreachable.");
 
-            unityTransportSessionHost.RelayAllocator = OnRelayAllocated;
+            unityTransportSessionHost.RelayAllocator = AllocateFakeRelayAsync;
             Task<SessionHostResult> hostingTask = unityTransportSessionHost.StartHostingAsync(SessionHostTimeoutMilliseconds);
 
             yield return WaitForTask(hostingTask);
@@ -428,7 +428,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// Hands back a Relay allocation on fabricated data with the case's join code.
         /// </summary>
         /// <returns>The allocation.</returns>
-        private Task<UnityTransportRelayAllocation?> OnRelayAllocated()
+        private Task<UnityTransportRelayAllocation?> AllocateFakeRelayAsync()
         {
             _relayAllocationCount++;
 
@@ -442,14 +442,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         /// <param name="joinCode">The join code asked for.</param>
         /// <returns>A faulted Task.</returns>
-        private static Task<RelayServerData?> OnRelayJoinThrown(string joinCode) => Task.FromException<RelayServerData?>(new InvalidOperationException($"Unity Services could not be reached for [{joinCode}]."));
+        private static Task<RelayServerData?> JoinRelayUnreachableAsync(string joinCode) => Task.FromException<RelayServerData?>(new InvalidOperationException($"Unity Services could not be reached for [{joinCode}]."));
 
         /// <summary>
         /// Answers a Relay join as a join code with no allocation behind it.
         /// </summary>
         /// <param name="joinCode">The join code asked for.</param>
         /// <returns>A Task holding no join data.</returns>
-        private static Task<RelayServerData?> OnRelayJoinCodeUnknown(string joinCode) => Task.FromResult<RelayServerData?>(null);
+        private static Task<RelayServerData?> JoinRelayCodeUnknownAsync(string joinCode) => Task.FromResult<RelayServerData?>(null);
 
         /// <summary>
         /// Runs a directory on a free loopback port for the case, on its own thread.

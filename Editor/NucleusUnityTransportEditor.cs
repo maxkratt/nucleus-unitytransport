@@ -376,8 +376,8 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             if (!Application.isPlaying || target is not NucleusUnityTransport { Transport: UnityTransportSockets unityTransportSockets })
                 return;
 
-            if (unityTransportSockets.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection) && unityTransportSockets.TryGetLinkStatus(serverConnection, out UnityTransportLinkStatus linkStatus))
-                _linkRowText = $"{linkStatus.LatencyMilliseconds} ms (min {linkStatus.MinimumLatencyMilliseconds}, max {linkStatus.MaximumLatencyMilliseconds}) · {linkStatus.ReliablePacketsResent} resent · {linkStatus.QueuedReliableBytes} B queued";
+            if (unityTransportSockets.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection) && unityTransportSockets.TryGetConnectionStatus(serverConnection, out UnityTransportConnectionStatus connectionStatus))
+                _linkRowText = $"{connectionStatus.LatencyMilliseconds} ms (min {connectionStatus.MinimumLatencyMilliseconds}, max {connectionStatus.MaximumLatencyMilliseconds}) · {connectionStatus.ReliablePacketsResent} resent · {connectionStatus.QueuedReliableBytes} B queued";
 
             if (!unityTransportSockets.CoreManager.TransportManager.IsServerStarted)
                 return;

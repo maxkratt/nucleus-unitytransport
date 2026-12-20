@@ -114,16 +114,16 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// Reads Unity Transport's live status of the client's link to the server.
         /// </summary>
-        /// <param name="linkStatus">The status, when the client has a connected link to read.</param>
+        /// <param name="connectionStatus">The status, when the client has a connected link to read.</param>
         /// <returns><see langword="true"/> while the client rides a connected driver link; a client paired in process has none.</returns>
-        internal bool TryGetLinkStatus(out UnityTransportLinkStatus linkStatus)
+        internal bool TryGetConnectionStatus(out UnityTransportConnectionStatus connectionStatus)
         {
-            linkStatus = default;
+            connectionStatus = default;
 
             if (!_driver.IsCreated || !_networkConnection.IsCreated || _driver.GetConnectionState(_networkConnection) is not NetworkConnection.State.Connected)
                 return false;
 
-            linkStatus = new(_driver.GetConnectionStatistics(_networkConnection), _sendQueue.GetQueuedBytes(_networkConnection));
+            connectionStatus = new(_driver.GetConnectionStatistics(_networkConnection), _sendQueue.GetQueuedBytes(_networkConnection));
 
             return true;
         }

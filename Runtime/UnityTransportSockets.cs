@@ -386,15 +386,24 @@ namespace Nucleus.Integrations.UnityTransport
         public override NetworkConditions? GetNetworkConditions() => _networkConditions;
 
         /// <summary>
+        /// Renamed to <see cref="TryGetConnectionStatus"/>.
+        /// </summary>
+        /// <param name="connection">A remote client on this peer's server, or, for its link to the server, this peer's own client Connection or its server Connection.</param>
+        /// <param name="connectionStatus">The status, when there is a link to read.</param>
+        /// <returns><see langword="true"/> when the Connection rides a driver's link that is connected.</returns>
+        [Obsolete("TryGetLinkStatus was renamed to TryGetConnectionStatus; use TryGetConnectionStatus instead.")]
+        public bool TryGetLinkStatus(Connection connection, out UnityTransportConnectionStatus connectionStatus) => TryGetConnectionStatus(connection, out connectionStatus);
+
+        /// <summary>
         /// Reads Unity Transport's live status of the link carrying a Connection.
         /// </summary>
         /// <param name="connection">A remote client on this peer's server, or, for its link to the server, this peer's own client Connection or its server Connection.</param>
-        /// <param name="linkStatus">The status, when there is a link to read.</param>
+        /// <param name="connectionStatus">The status, when there is a link to read.</param>
         /// <returns><see langword="true"/> when the Connection rides a driver's link that is connected; the host's own client, paired in process, has none.</returns>
         /// <remarks>Reading it allocates nothing, but it walks the link's pipelines, so read it a few times a second rather than for every packet.</remarks>
-        public bool TryGetLinkStatus(Connection connection, out UnityTransportLinkStatus linkStatus)
+        public bool TryGetConnectionStatus(Connection connection, out UnityTransportConnectionStatus connectionStatus)
         {
-            linkStatus = default;
+            connectionStatus = default;
 
             if (connection is null)
                 return false;
@@ -402,9 +411,9 @@ namespace Nucleus.Integrations.UnityTransport
             // A client's server Connection is the server socket's own. The host's own client is both of these Connections at once, and
             // has no driver link on either side.
             if (ClientSocket is not null && (connection == ClientSocket.Connection || connection == ServerSocket?.Connection))
-                return ClientSocket.TryGetLinkStatus(out linkStatus);
+                return ClientSocket.TryGetConnectionStatus(out connectionStatus);
 
-            return ServerSocket is not null && ServerSocket.TryGetLinkStatus(connection, out linkStatus);
+            return ServerSocket is not null && ServerSocket.TryGetConnectionStatus(connection, out connectionStatus);
         }
 
         /// <inheritdoc/>
