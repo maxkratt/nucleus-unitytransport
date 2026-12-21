@@ -220,7 +220,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <inheritdoc/>
         /// <remarks>
         /// The join succeeds once the server admits this peer, not when the link opens, because Unity Transport opens the link before the
-        /// server's filter or a full server closes it again. The client's connecting timeout is the shorter of the budget and its own, and
+        /// server's validator or a full server closes it again. The client's connecting timeout is the shorter of the budget and its own, and
         /// the whole join, Relay callback included, gives up at the budget. A refusal from the server, or a Relay join code that leads
         /// nowhere, is reported as <see cref="SessionHostResult.CredentialRefused"/>; anything else is this peer's own failure.
         /// </remarks>

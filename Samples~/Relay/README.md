@@ -31,4 +31,4 @@ Host through Unity Relay, share a join code, and join with it over DTLS or secur
 
 ## Limits
 
-- A client's address on the server is the Relay server's, so `ConnectingClientFilter` cannot tell clients apart.
+- A client's address on the server is the Relay server's, so `ConnectingClientValidator` cannot tell clients apart.

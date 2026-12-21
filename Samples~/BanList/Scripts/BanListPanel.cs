@@ -22,7 +22,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
     /// hand, and the file is read again whenever hosting starts. The two are checked in different places. A ban is checked by this panel
     /// as the server's <see cref="IClientAuthenticator"/>, which has the client's Connection and so can refuse it with
     /// <see cref="ServerManager.DenyClient{T0}(Connection, T0)"/> and a reason. The blacklist is checked by
-    /// <see cref="NucleusUnityTransport.ConnectingClientFilter"/>, which runs before the engine knows the client exists, so it costs
+    /// <see cref="NucleusUnityTransport.ConnectingClientValidator"/>, which runs before the engine knows the client exists, so it costs
     /// nothing but can tell the client nothing.
     /// </remarks>
     [DisallowMultipleComponent]
@@ -36,7 +36,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         [Tooltip("The scene's Unity Transport Manager.")]
         private UnityTransportManager _unityTransportManager;
         /// <summary>
-        /// The transport, which a join points at the typed address and whose connecting client filter holds the blacklist.
+        /// The transport, which a join points at the typed address and whose connecting-client validator holds the blacklist.
         /// </summary>
         [SerializeField]
         [Tooltip("The scene's Nucleus Unity Transport.")]
@@ -140,7 +140,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         }
 
         /// <summary>
-        /// Registers the authenticator and the filter before the server can listen, then the events and the notice handler.
+        /// Registers the authenticator and the validator before the server can listen, then the events and the notice handler.
         /// </summary>
         private void Awake()
         {
@@ -154,7 +154,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
 
             _blacklistPath = Path.Combine(Application.persistentDataPath, BlacklistFileName);
             _nucleusUnityTransport.Addressing = UnityTransportAddressing.Udp;
-            _nucleusUnityTransport.ConnectingClientFilter = OnConnectingClient;
+            _nucleusUnityTransport.ConnectingClientValidator = OnConnectingClient;
             _remoteAddressText = _nucleusUnityTransport.RemoteAddress;
 
             _serverManager = NucleusUnity.CoreManager.ServerManager;
@@ -193,7 +193,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
             if (_serverManager is null)
                 return;
 
-            _nucleusUnityTransport.ConnectingClientFilter = null;
+            _nucleusUnityTransport.ConnectingClientValidator = null;
             _serverManager.SetAuthenticator(null);
             _serverManager.ClientAuthenticated -= OnClientAuthenticated;
             _serverManager.ClientDisconnecting -= OnClientDisconnecting;
@@ -451,7 +451,7 @@ namespace Nucleus.Integrations.UnityTransport.Samples.BanList
         /// <param name="connectionStateChange">The state change that was raised.</param>
         /// <remarks>
         /// A client with no notice shows the transport's own reason for the close, which says when the other end closed the link, as the
-        /// blacklist's filter does.
+        /// blacklist's validator does.
         /// </remarks>
         private void OnConnectionLocalStateChanged(ConnectionStateChange connectionStateChange)
         {

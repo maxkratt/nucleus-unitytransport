@@ -5,6 +5,7 @@ Requires Nucleus 0.8.0.
 - Follows the Nucleus 0.8.0 renames: the transport overrides `AddTransportAsync`, `DeinitializeAsync`, `TrySetBindAddress` and `OnLocalClientLinkStateChanged`, and reads `Configuration.ServerPort`, `NetworkRole` and `Connection.SocketId`.
 - `UnityTransportSessionHost.IsHostingLinkUp` and `IsJoinedLinkUp` are now `IsHosting` and `IsJoined`, `UnityTransportSockets.RefusedReliableSendCount` and `RefusedUnreliableSendCount` are now `FailedReliableSendCount` and `FailedUnreliableSendCount`, and `NucleusUnityTransport.MinimumMaximumConnections` is now `MaximumConnectionsFloor`. The old names still work, marked obsolete.
 - `UnityTransportSockets.TryGetLinkStatus` is now `TryGetConnectionStatus`, and the `UnityTransportLinkStatus` it returns is now `UnityTransportConnectionStatus`. The old method still works, marked obsolete; code that names the struct takes its new name.
+- `UnityTransportSockets.ConnectingClientFilter` and `ConnectingClientFilterHandler`, and `NucleusUnityTransport.ConnectingClientFilter`, are now `ConnectingClientValidator` and `ConnectingClientValidatorHandler`, matching the Steam add-ons. The old names still work, marked obsolete.
 - Samples: `SampleGUI.BeginPanel` and `EndPanel` are now `StartPanel` and `StopPanel`.
 
 ## Nucleus Unity Transport 0.7.0

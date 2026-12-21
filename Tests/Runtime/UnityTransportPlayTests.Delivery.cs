@@ -69,9 +69,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         private int _probeArrivedFrame = -1;
 
         /// <summary>
-        /// Whether the connecting-client filter lets the client in.
+        /// Whether the connecting-client validator lets the client in.
         /// </summary>
-        private bool _isFilteredClientAllowed;
+        private bool _isClientAllowed;
 
         /// <summary>
         /// Reliable and unreliable messages sent both ways between a client and its server each arrive on the channel they were sent on,
@@ -194,12 +194,12 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// A client the connecting filter refused joins once the filter lets it in on a later start, and is no longer reported as refused.
+        /// A client the connecting-client validator refused joins once the validator lets it in on a later start, and is no longer reported as refused.
         /// </summary>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator RemoteClient_RefusedByTheConnectingFilter_JoinsOnceLetIn()
+        public IEnumerator RemoteClient_RefusedByTheConnectingClientValidator_JoinsOnceLetIn()
         {
             ushort port = ProbeFreePort();
             UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
@@ -209,23 +209,23 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
 
             UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
-            ((UnityTransportSockets)serverTransportManager.Transports[0]).ConnectingClientFilter = OnConnectingClientFilteredByFlag;
-            _isFilteredClientAllowed = false;
+            ((UnityTransportSockets)serverTransportManager.Transports[0]).ConnectingClientValidator = OnConnectingClientValidatedByFlag;
+            _isClientAllowed = false;
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
             yield return WaitForTask(clientTransportManager.StartClientAsync());
             yield return WaitUntil(() => clientSockets.IsLastConnectRefused);
 
             Assert.IsTrue(clientSockets.IsLastConnectRefused, "A connect the server refused was not reported as refused.");
-            Assert.IsFalse(IsClientAuthenticated(clientCoreManager), "A client the filter refused joined.");
-            Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server holds a client the filter refused.");
+            Assert.IsFalse(IsClientAuthenticated(clientCoreManager), "A client the validator refused joined.");
+            Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server holds a client the validator refused.");
 
-            _isFilteredClientAllowed = true;
+            _isClientAllowed = true;
 
             yield return WaitForTask(clientTransportManager.StartClientAsync());
             yield return WaitUntil(() => IsClientAuthenticated(clientCoreManager));
 
-            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client never joined once the filter let it in.");
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client never joined once the validator let it in.");
             Assert.IsFalse(clientSockets.IsLastConnectRefused, "A connect that opened was still reported as refused.");
         }
 
@@ -362,7 +362,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// <param name="remoteAddress">Where the client connected from.</param>
         /// <param name="connectPayload">The bytes the client sent with its request to connect.</param>
         /// <returns><see langword="true"/> to let the client in.</returns>
-        private bool OnConnectingClientFilteredByFlag(string remoteAddress, ReadOnlySpan<byte> connectPayload) => _isFilteredClientAllowed;
+        private bool OnConnectingClientValidatedByFlag(string remoteAddress, ReadOnlySpan<byte> connectPayload) => _isClientAllowed;
 
         /// <summary>
         /// Counts the systems a client holds with the server's label, resolving each by Id on every read.

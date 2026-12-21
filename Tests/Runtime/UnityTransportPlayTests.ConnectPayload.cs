@@ -15,29 +15,29 @@ namespace Nucleus.Integrations.UnityTransport.Tests
     public partial class UnityTransportPlayTests
     {
         /// <summary>
-        /// The bytes of connect payloads the filter was given, in order.
+        /// The bytes of connect payloads the validator was given, in order.
         /// </summary>
-        private readonly List<byte[]> _filteredPayloads = new();
+        private readonly List<byte[]> _askedPayloads = new();
 
         /// <summary>
-        /// The payload <see cref="OnConnectingClientFilteredByPayload"/> admits, and refuses any other.
+        /// The payload <see cref="OnConnectingClientValidatedByPayload"/> admits, and refuses any other.
         /// </summary>
         private byte[] _expectedConnectPayload;
 
         /// <summary>
-        /// The bytes the connect payload cases send, which the filter admits and refuses by.
+        /// The bytes the connect payload cases send, which the validator admits and refuses by.
         /// </summary>
         private static readonly byte[] PayloadBytes = { 7, 0, 255, 42, 1 };
 
         /// <summary>
-        /// A client's connect payload reaches the server's filter whole, over UDP and WebSocket, and a client the filter admits by it is
+        /// A client's connect payload reaches the server's validator whole, over UDP and WebSocket, and a client the validator admits by it is
         /// authenticated.
         /// </summary>
         /// <param name="addressing">The protocol both peers use.</param>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator ConnectPayload_ReachesTheFilter_AndAnAdmittedClientAuthenticates([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing)
+        public IEnumerator ConnectPayload_ReachesTheValidator_AndAnAdmittedClientAuthenticates([Values(UnityTransportAddressing.Udp, UnityTransportAddressing.WebSocket)] UnityTransportAddressing addressing)
         {
             ushort port = ProbeFreePort();
             UnityCoreManager serverCoreManager = NewPeer("Server", port, remoteAddress: null, addressing, secureCommonName: null, out UnityTransportManager serverTransportManager);
@@ -46,24 +46,24 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
             yield return WaitForTask(clientTransportManager.EnsureAddedAsync());
 
-            ((UnityTransportSockets)serverTransportManager.Transports[0]).ConnectingClientFilter = OnConnectingClientFilteredByPayload;
+            ((UnityTransportSockets)serverTransportManager.Transports[0]).ConnectingClientValidator = OnConnectingClientValidatedByPayload;
             ((UnityTransportSockets)clientTransportManager.Transports[0]).ConnectPayload = PayloadBytes;
             _expectedConnectPayload = PayloadBytes;
 
             yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
 
-            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client the filter admitted by its payload never authenticated.");
-            Assert.AreEqual(1, _filteredPayloads.Count, "The filter was not asked about the client exactly once.");
-            CollectionAssert.AreEqual(PayloadBytes, _filteredPayloads[0], "The filter was given other bytes than the client sent.");
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client the validator admitted by its payload never authenticated.");
+            Assert.AreEqual(1, _askedPayloads.Count, "The validator was not asked about the client exactly once.");
+            CollectionAssert.AreEqual(PayloadBytes, _askedPayloads[0], "The validator was given other bytes than the client sent.");
         }
 
         /// <summary>
-        /// A client that sets no connect payload reaches the filter with an empty span.
+        /// A client that sets no connect payload reaches the validator with an empty span.
         /// </summary>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator ConnectPayload_NoneSet_TheFilterSeesAnEmptySpan()
+        public IEnumerator ConnectPayload_NoneSet_TheValidatorSeesAnEmptySpan()
         {
             ushort port = ProbeFreePort();
             UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
@@ -71,23 +71,23 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             yield return WaitForTask(serverTransportManager.EnsureAddedAsync());
 
-            ((UnityTransportSockets)serverTransportManager.Transports[0]).ConnectingClientFilter = OnConnectingClientFilteredByPayload;
+            ((UnityTransportSockets)serverTransportManager.Transports[0]).ConnectingClientValidator = OnConnectingClientValidatedByPayload;
             _expectedConnectPayload = Array.Empty<byte>();
 
             yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
 
-            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client with no payload was refused by a filter that expects none.");
-            Assert.AreEqual(1, _filteredPayloads.Count, "The filter was not asked about the client exactly once.");
-            Assert.AreEqual(0, _filteredPayloads[0].Length, "The filter was given bytes for a client that sent none.");
+            Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client with no payload was refused by a validator that expects none.");
+            Assert.AreEqual(1, _askedPayloads.Count, "The validator was not asked about the client exactly once.");
+            Assert.AreEqual(0, _askedPayloads[0].Length, "The validator was given bytes for a client that sent none.");
         }
 
         /// <summary>
-        /// A filter that refuses a client by its payload keeps it out of the engine, and the client learns it was refused.
+        /// A validator that refuses a client by its payload keeps it out of the engine, and the client learns it was refused.
         /// </summary>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator ConnectPayload_RefusedByTheFilter_KeepsTheClientOut()
+        public IEnumerator ConnectPayload_RefusedByTheValidator_KeepsTheClientOut()
         {
             ushort port = ProbeFreePort();
             UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
@@ -98,7 +98,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
             UnityTransportSockets clientSockets = (UnityTransportSockets)clientTransportManager.Transports[0];
-            serverSockets.ConnectingClientFilter = OnConnectingClientFilteredByPayload;
+            serverSockets.ConnectingClientValidator = OnConnectingClientValidatedByPayload;
             clientSockets.ConnectPayload = new byte[] { 1, 2, 3 };
             _expectedConnectPayload = PayloadBytes;
 
@@ -107,8 +107,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitUntil(() => clientSockets.IsLastConnectRefused);
 
             Assert.IsTrue(clientSockets.IsLastConnectRefused, "The client was not told it was refused.");
-            Assert.AreEqual(1, _filteredPayloads.Count, "The filter was not asked about the client exactly once.");
-            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, _filteredPayloads[0], "The filter was given other bytes than the client sent.");
+            Assert.AreEqual(1, _askedPayloads.Count, "The validator was not asked about the client exactly once.");
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, _askedPayloads[0], "The validator was given other bytes than the client sent.");
             Assert.IsFalse(IsClientAuthenticated(clientCoreManager), "The refused client was authenticated.");
             Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server holds the refused client.");
         }
@@ -139,14 +139,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Records the payload of a client the filter was asked about, and admits the client only when it is the expected one.
+        /// Records the payload of a client the validator was asked about, and admits the client only when it is the expected one.
         /// </summary>
         /// <param name="remoteAddress">Where the client connected from.</param>
         /// <param name="connectPayload">The bytes the client sent with its request to connect.</param>
         /// <returns><see langword="true"/> when the payload is <see cref="_expectedConnectPayload"/>.</returns>
-        private bool OnConnectingClientFilteredByPayload(string remoteAddress, ReadOnlySpan<byte> connectPayload)
+        private bool OnConnectingClientValidatedByPayload(string remoteAddress, ReadOnlySpan<byte> connectPayload)
         {
-            _filteredPayloads.Add(connectPayload.ToArray());
+            _askedPayloads.Add(connectPayload.ToArray());
 
             return connectPayload.SequenceEqual(new ReadOnlySpan<byte>(_expectedConnectPayload));
         }

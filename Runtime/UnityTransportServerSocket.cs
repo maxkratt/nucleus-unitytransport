@@ -683,7 +683,7 @@ namespace Nucleus.Integrations.UnityTransport
         }
 
         /// <summary>
-        /// Accepts a client the driver accepted, unless the server is full or <see cref="UnityTransportSockets.ConnectingClientFilter"/> refuses it.
+        /// Accepts a client the driver accepted, unless the server is full or <see cref="UnityTransportSockets.ConnectingClientValidator"/> refuses it.
         /// </summary>
         /// <param name="networkConnection">The driver connection the client arrived on.</param>
         /// <param name="connectPayload">The bytes the client sent with its request to connect, or an empty span when it sent none.</param>
@@ -701,11 +701,11 @@ namespace Nucleus.Integrations.UnityTransport
                 return;
             }
 
-            UnityTransportSockets.ConnectingClientFilterHandler connectingClientFilter = _unityTransportSockets.ConnectingClientFilter;
+            UnityTransportSockets.ConnectingClientValidatorHandler connectingClientValidator = _unityTransportSockets.ConnectingClientValidator;
 
-            if (connectingClientFilter is not null && !connectingClientFilter(remoteAddress, connectPayload))
+            if (connectingClientValidator is not null && !connectingClientValidator(remoteAddress, connectPayload))
             {
-                Logger<UnityTransportServerSocket>.LogInformation($"Client [{remoteAddress}] was refused by the connecting-client filter.");
+                Logger<UnityTransportServerSocket>.LogInformation($"Client [{remoteAddress}] was refused by the connecting-client validator.");
                 _driver.Disconnect(networkConnection);
 
                 return;
@@ -722,7 +722,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <returns><see langword="true"/> when the engine admitted the client, or dropped it while admitting it.</returns>
         /// <remarks>
         /// This peer's own client is admitted on the client socket's Connection rather than one rented here, so the engine can tell it is
-        /// the host's own; the address is written onto it. It passes neither the full check nor the filter. Both maps are filled before the
+        /// the host's own; the address is written onto it. It passes neither the full check nor the validator. Both maps are filled before the
         /// engine hears of the client, because admitting it runs its authentication synchronously. A remote client that cannot be
         /// registered is disconnected.
         /// </remarks>

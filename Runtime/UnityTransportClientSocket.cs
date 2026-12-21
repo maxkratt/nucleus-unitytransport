@@ -295,7 +295,7 @@ namespace Nucleus.Integrations.UnityTransport
                         DisconnectReason disconnectReason = (DisconnectReason)reader.ReadByte();
                         UnityTransportSockets.LogClosed("The link to the server", disconnectReason);
 
-                        // Unity Transport opens the link before the server's filter or a full server closes it, so admission is what tells a refusal apart.
+                        // Unity Transport opens the link before the server's validator or a full server closes it, so admission is what tells a refusal apart.
                         _unityTransportSockets.IsLastConnectRefused = disconnectReason is DisconnectReason.ClosedByRemote && !Connection.IsAuthenticated;
 
                         // The driver has forgotten the connection already, so there is nothing to close.

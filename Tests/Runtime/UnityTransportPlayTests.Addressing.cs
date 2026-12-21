@@ -11,15 +11,15 @@ namespace Nucleus.Integrations.UnityTransport.Tests
     public partial class UnityTransportPlayTests
     {
         /// <summary>
-        /// The address the connecting-client filter was given by <see cref="OnConnectingClientFilteredByAddress"/>.
+        /// The address the connecting-client validator was given by <see cref="OnConnectingClientValidatedByAddress"/>.
         /// </summary>
-        private string _filteredRemoteAddress;
+        private string _askedRemoteAddress;
 
         /// <summary>
-        /// An IPv6 address reaches the connecting-client filter without the brackets Unity Transport prints around it.
+        /// An IPv6 address reaches the connecting-client validator without the brackets Unity Transport prints around it.
         /// </summary>
         /// <param name="printedAddress">The address as Unity Transport prints it.</param>
-        /// <param name="expectedAddress">The address as the filter is documented to receive it.</param>
+        /// <param name="expectedAddress">The address as the validator is documented to receive it.</param>
         [TestCase("[2001:db8::7]", "2001:db8::7")]
         [TestCase("[::1]", "::1")]
         [TestCase("[0000:0000:0000:0000:0000:0000:0000:0001]", "::1")]
@@ -33,12 +33,12 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// A client reaching a server over IPv6 loopback reaches the filter as <c>::1</c>.
+        /// A client reaching a server over IPv6 loopback reaches the validator as <c>::1</c>.
         /// </summary>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
-        public IEnumerator RemoteAddress_Ipv6Loopback_ReachesTheFilterWithoutBrackets()
+        public IEnumerator RemoteAddress_Ipv6Loopback_ReachesTheValidatorWithoutBrackets()
         {
             ushort port = ProbeFreePort();
             UnityCoreManager serverCoreManager = NewPeer("UdpServer", port, remoteAddress: null, out UnityTransportManager serverTransportManager);
@@ -48,11 +48,11 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             UnityTransportSockets serverSockets = (UnityTransportSockets)serverTransportManager.Transports[0];
             serverSockets.TrySetBindAddress("::");
-            serverSockets.ConnectingClientFilter = OnConnectingClientFilteredByAddress;
+            serverSockets.ConnectingClientValidator = OnConnectingClientValidatedByAddress;
 
             yield return StartServerAndRemoteClient(serverCoreManager, serverTransportManager, clientCoreManager, clientTransportManager);
 
-            Assert.AreEqual("::1", _filteredRemoteAddress, "The filter was not given the bare IPv6 address.");
+            Assert.AreEqual("::1", _askedRemoteAddress, "The validator was not given the bare IPv6 address.");
         }
 
         /// <summary>
@@ -77,14 +77,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// Records the address of the client the filter was asked about, and admits it.
+        /// Records the address of the client the validator was asked about, and admits it.
         /// </summary>
         /// <param name="remoteAddress">Where the client connected from.</param>
         /// <param name="connectPayload">The bytes the client sent with its request to connect.</param>
         /// <returns>Always <see langword="true"/>.</returns>
-        private bool OnConnectingClientFilteredByAddress(string remoteAddress, System.ReadOnlySpan<byte> connectPayload)
+        private bool OnConnectingClientValidatedByAddress(string remoteAddress, System.ReadOnlySpan<byte> connectPayload)
         {
-            _filteredRemoteAddress = remoteAddress;
+            _askedRemoteAddress = remoteAddress;
 
             return true;
         }

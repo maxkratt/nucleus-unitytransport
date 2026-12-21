@@ -17,7 +17,7 @@ namespace Nucleus.Integrations.UnityTransport
     /// </summary>
     /// <remarks>
     /// Unity Services, sign-in and Relay allocation belong to the game, never to this component, which is handed the result through <see cref="RelayServerData"/>.
-    /// What cannot be serialized is set from code: <see cref="RelayServerData"/>, <see cref="RelayJoinCode"/> and <see cref="ConnectingClientFilter"/>
+    /// What cannot be serialized is set from code: <see cref="RelayServerData"/>, <see cref="RelayJoinCode"/> and <see cref="ConnectingClientValidator"/>
     /// here, and the bytes a client sends with its request to connect, <see cref="UnityTransportSockets.ConnectPayload"/>, on the transport
     /// itself once it has been added.
     /// </remarks>
@@ -122,17 +122,26 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// An optional gate every client asking to connect passes before the engine sees it, or <see langword="null"/> to accept anyone while the server has room.
         /// </summary>
-        /// <remarks>Accepted at any time and applied at once. The filter also reads the bytes a client set in <see cref="UnityTransportSockets.ConnectPayload"/>.</remarks>
-        public UnityTransportSockets.ConnectingClientFilterHandler ConnectingClientFilter
+        /// <remarks>Accepted at any time and applied at once. The validator also reads the bytes a client set in <see cref="UnityTransportSockets.ConnectPayload"/>.</remarks>
+        public UnityTransportSockets.ConnectingClientValidatorHandler ConnectingClientValidator
         {
-            get => _connectingClientFilter;
+            get => _connectingClientValidator;
             set
             {
-                _connectingClientFilter = value;
+                _connectingClientValidator = value;
 
                 if (_unityTransportSockets is not null)
-                    _unityTransportSockets.ConnectingClientFilter = value;
+                    _unityTransportSockets.ConnectingClientValidator = value;
             }
+        }
+        /// <summary>
+        /// The former name of <see cref="ConnectingClientValidator"/>.
+        /// </summary>
+        [Obsolete("ConnectingClientFilter was renamed to ConnectingClientValidator; use ConnectingClientValidator instead.")]
+        public UnityTransportSockets.ConnectingClientFilterHandler ConnectingClientFilter
+        {
+            get => ConnectingClientValidator is null ? null : new UnityTransportSockets.ConnectingClientFilterHandler(ConnectingClientValidator);
+            set => ConnectingClientValidator = value is null ? null : new UnityTransportSockets.ConnectingClientValidatorHandler(value);
         }
 #endif
         /// <summary>
@@ -242,7 +251,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// <summary>
         /// The client gate set from code, or <see langword="null"/> for none.
         /// </summary>
-        private UnityTransportSockets.ConnectingClientFilterHandler _connectingClientFilter;
+        private UnityTransportSockets.ConnectingClientValidatorHandler _connectingClientValidator;
         /// <summary>
         /// The transport this component configured, or <see langword="null"/> before it has.
         /// </summary>
@@ -258,7 +267,7 @@ namespace Nucleus.Integrations.UnityTransport
             _unityTransportSockets.WebSocketPath = _webSocketPath;
             _unityTransportSockets.RelayServerData = _relayServerData;
             _unityTransportSockets.RelayJoinCode = _relayJoinCode;
-            _unityTransportSockets.ConnectingClientFilter = _connectingClientFilter;
+            _unityTransportSockets.ConnectingClientValidator = _connectingClientValidator;
             _unityTransportSockets.SetPort(_port);
             _unityTransportSockets.TrySetBindAddress(_bindAddress);
             _unityTransportSockets.Configuration.ConnectingTimeoutSeconds = _connectingTimeoutSeconds;

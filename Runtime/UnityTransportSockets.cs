@@ -37,6 +37,14 @@ namespace Nucleus.Integrations.UnityTransport
         /// <param name="remoteAddress">Where the client connected from, as the driver reports it. Under Relay that is the Relay server, not the client.</param>
         /// <param name="connectPayload">The bytes the client set in <see cref="ConnectPayload"/>, or an empty span when it set none. Valid only during the call.</param>
         /// <returns><see langword="true"/> to accept the client.</returns>
+        public delegate bool ConnectingClientValidatorHandler(string remoteAddress, ReadOnlySpan<byte> connectPayload);
+        /// <summary>
+        /// The former name of <see cref="ConnectingClientValidatorHandler"/>.
+        /// </summary>
+        /// <param name="remoteAddress">Where the client connected from, as the driver reports it. Under Relay that is the Relay server, not the client.</param>
+        /// <param name="connectPayload">The bytes the client set in <see cref="ConnectPayload"/>, or an empty span when it set none. Valid only during the call.</param>
+        /// <returns><see langword="true"/> to accept the client.</returns>
+        [Obsolete("ConnectingClientFilterHandler was renamed to ConnectingClientValidatorHandler; use ConnectingClientValidatorHandler instead.")]
         public delegate bool ConnectingClientFilterHandler(string remoteAddress, ReadOnlySpan<byte> connectPayload);
         /// <summary>
         /// A message this transport's server or client handed Unity Transport was refused, and counted in
@@ -74,13 +82,13 @@ namespace Nucleus.Integrations.UnityTransport
         /// </remarks>
         public string RemoteAddress;
         /// <summary>
-        /// Optional bytes a client sends with its request to connect, which the server's <see cref="ConnectingClientFilter"/> reads before it
+        /// Optional bytes a client sends with its request to connect, which the server's <see cref="ConnectingClientValidator"/> reads before it
         /// admits the client, such as a build version, a ticket or a password.
         /// </summary>
         /// <remarks>
         /// <see langword="null"/> or empty sends none, and one longer than <see cref="MaximumConnectPayloadBytes"/> refuses the client's
         /// start with a logged reason. Unity Transport carries it in the connection handshake, so it passes through UDP, WebSocket and
-        /// Relay alike. It travels in the clear unless the link is secure, the filter alone decides what it means, and a client that
+        /// Relay alike. It travels in the clear unless the link is secure, the validator alone decides what it means, and a client that
         /// asks again after a refusal sends it again. A client that joins its own peer's server in process sends none. Read at the next
         /// client start, and set from code only.
         /// </remarks>
@@ -168,7 +176,16 @@ namespace Nucleus.Integrations.UnityTransport
         /// none: it logs only that the other end closed. Give a game-facing reason through the engine's <c>DenyClient</c> instead. Under Relay
         /// the address is the Relay server's, so it cannot tell clients apart.
         /// </remarks>
-        public ConnectingClientFilterHandler ConnectingClientFilter;
+        public ConnectingClientValidatorHandler ConnectingClientValidator;
+        /// <summary>
+        /// The former name of <see cref="ConnectingClientValidator"/>.
+        /// </summary>
+        [Obsolete("ConnectingClientFilter was renamed to ConnectingClientValidator; use ConnectingClientValidator instead.")]
+        public ConnectingClientFilterHandler ConnectingClientFilter
+        {
+            get => ConnectingClientValidator is null ? null : new ConnectingClientFilterHandler(ConnectingClientValidator);
+            set => ConnectingClientValidator = value is null ? null : new ConnectingClientValidatorHandler(value);
+        }
         /// <inheritdoc/>
         /// <remarks>
         /// One, the header byte a reliable packet carries to mark its last piece; an unreliable packet carries none. The engine's
@@ -205,7 +222,7 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         public int LargestUnreliablePacketBytes { get; private set; }
         /// <summary>
-        /// True when the client's last link was closed by the server before the server admitted it: refused by the filter, full, denied or
+        /// True when the client's last link was closed by the server before the server admitted it: refused by the validator, full, denied or
         /// stopped.
         /// </summary>
         /// <remarks>Cleared at each client start. Host migration reads it to tell a host that will not have this peer from one that never answered.</remarks>

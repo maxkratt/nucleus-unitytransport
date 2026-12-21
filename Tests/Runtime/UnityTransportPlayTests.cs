@@ -71,9 +71,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         /// </summary>
         private readonly List<string> _loggedTexts = new();
         /// <summary>
-        /// The addresses the connecting-client filter was asked about, in order.
+        /// The addresses the connecting-client validator was asked about, in order.
         /// </summary>
-        private readonly List<string> _filteredAddresses = new();
+        private readonly List<string> _askedAddresses = new();
         /// <summary>
         /// The reason the kicked or refused client received, or <see langword="null"/> before one arrives.
         /// </summary>
@@ -254,7 +254,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _createdObjects.Clear();
             _serverReceivedTexts.Clear();
             _clientReceivedTexts.Clear();
-            _filteredAddresses.Clear();
+            _askedAddresses.Clear();
             _loggedTexts.Clear();
             _receivedKickReason = null;
             _clientDisconnectReason = null;
@@ -267,7 +267,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             _clientReceivedLengths.Clear();
             _watchedServerSockets = null;
             _sendFailedCalls.Clear();
-            _filteredPayloads.Clear();
+            _askedPayloads.Clear();
 
             yield return null;
 
@@ -473,10 +473,10 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         }
 
         /// <summary>
-        /// A client the server turns away before the engine sees it, because the server is full or the filter says no, is never admitted
+        /// A client the server turns away before the engine sees it, because the server is full or the validator says no, is never admitted
         /// or authenticated, and its link ends.
         /// </summary>
-        /// <param name="isServerFull">True to refuse it because the host's own client fills the server, false to refuse it through the filter.</param>
+        /// <param name="isServerFull">True to refuse it because the host's own client fills the server, false to refuse it through the validator.</param>
         /// <returns>The coroutine driving the case.</returns>
         [UnityTest]
         [Timeout(60000)]
@@ -493,7 +493,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             if (isServerFull)
                 serverSockets.SetMaximumConnections(1);
             else
-                serverSockets.ConnectingClientFilter = OnConnectingClientFiltered;
+                serverSockets.ConnectingClientValidator = OnConnectingClientValidated;
 
             _watchedServerSockets = serverSockets;
 
@@ -527,8 +527,8 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             if (!isServerFull)
             {
-                Assert.AreEqual(1, _filteredAddresses.Count, "The filter was not asked about the client exactly once.");
-                Assert.AreEqual("127.0.0.1", _filteredAddresses[0], "The filter was not given the client's address without its port.");
+                Assert.AreEqual(1, _askedAddresses.Count, "The validator was not asked about the client exactly once.");
+                Assert.AreEqual("127.0.0.1", _askedAddresses[0], "The validator was not given the client's address without its port.");
             }
         }
 
@@ -1804,14 +1804,14 @@ namespace Nucleus.Integrations.UnityTransport.Tests
         private void OnDenyNoticeReceived(in MessageContext messageContext, UnityTransportPlayTestDenyNotice unityTransportPlayTestDenyNotice) => _receivedKickReason = unityTransportPlayTestDenyNotice.Reason;
 
         /// <summary>
-        /// Records the address of a client the filter was asked about, and refuses it.
+        /// Records the address of a client the validator was asked about, and refuses it.
         /// </summary>
         /// <param name="remoteAddress">Where the client connected from.</param>
         /// <param name="connectPayload">The bytes the client sent with its request to connect.</param>
         /// <returns><see langword="false"/>, always.</returns>
-        private bool OnConnectingClientFiltered(string remoteAddress, ReadOnlySpan<byte> connectPayload)
+        private bool OnConnectingClientValidated(string remoteAddress, ReadOnlySpan<byte> connectPayload)
         {
-            _filteredAddresses.Add(remoteAddress);
+            _askedAddresses.Add(remoteAddress);
 
             return false;
         }

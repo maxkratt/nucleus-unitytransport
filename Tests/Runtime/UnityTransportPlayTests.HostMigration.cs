@@ -134,7 +134,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitForTask(joinerTransportManager.EnsureAddedAsync());
 
             UnityTransportSockets hostSockets = (UnityTransportSockets)hostTransportManager.Transports[0];
-            hostSockets.ConnectingClientFilter = OnConnectingClientFiltered;
+            hostSockets.ConnectingClientValidator = OnConnectingClientValidated;
             UnityTransportSockets joinerSockets = (UnityTransportSockets)joinerTransportManager.Transports[0];
             joinerSockets.Configuration.ConnectingTimeoutSeconds = ConfiguredConnectingTimeoutSeconds;
 
@@ -152,7 +152,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             float unansweredMilliseconds = (Time.realtimeSinceStartup - startedSeconds) * 1000f;
 
-            Assert.AreEqual(1, _filteredAddresses.Count, "The host's filter was not asked about the joiner exactly once.");
+            Assert.AreEqual(1, _askedAddresses.Count, "The host's validator was not asked about the joiner exactly once.");
             Assert.AreEqual(SessionHostResult.CredentialRefused, refusedTask.Result, "A join the host refused was not reported as the host's credential being unreachable.");
             Assert.AreEqual(SessionHostResult.LocalFailure, unansweredTask.Result, "A join nothing answered was blamed on the host.");
             Assert.Less(unansweredMilliseconds, UnansweredJoinTimeoutMilliseconds + UnansweredJoinSlackMilliseconds, "A join nothing answered waited well past its budget.");
