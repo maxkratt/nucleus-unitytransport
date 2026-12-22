@@ -9,7 +9,7 @@ The general connection model (transports, Connection lifetime, events, authentic
 
 ## Setup
 
-- Unity 6.5 or later, where `com.unity.transport` is built in, and Nucleus 0.8.0 or later in `Assets/Nucleus`. Without `com.unity.transport` the transport compiles to nothing (`NUCLEUS_UNITY_TRANSPORT` comes from the asmdef's `versionDefines`), except `NucleusUnityTransport` and `UnityTransportAddressing`, which stay so scenes keep their references: starting it throws an `InvalidOperationException` saying Unity Transport is not available.
+- Unity 6.5 or later, where `com.unity.transport` is built in, and Nucleus 0.8.x in `Assets/Nucleus`. Without `com.unity.transport` the transport compiles to nothing (`NUCLEUS_UNITY_TRANSPORT` comes from the asmdef's `versionDefines`), except `NucleusUnityTransport` and `UnityTransportAddressing`, which stay so scenes keep their references: starting it throws an `InvalidOperationException` saying Unity Transport is not available.
 - Put `NucleusUnityTransport` on the `UnityCoreManager` GameObject. `UnityTransportManager` adds it in place of the default `SynapseTransport`.
 - The transport owns and disposes its own `NetworkDriver`. It never creates Unity Services, signs in or allocates Relay: the game does, and hands over `RelayServerData`.
 

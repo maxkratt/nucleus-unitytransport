@@ -5,17 +5,22 @@ A Unity Transport transport for the Nucleus netcode engine, built on `com.unity.
 ## Requirements
 
 - Unity 6.5 (6000.5) or later. Unity Transport is built in, so there is nothing else to install for UDP, WebSocket and security.
-- Nucleus 0.8.0 or later, in `Assets/Nucleus`.
+- Nucleus 0.8.x, in `Assets/Nucleus`.
 - For Relay only: the game signs in and allocates, usually through the Multiplayer Services package (`com.unity.services.multiplayer`), and the project is linked to a Unity Cloud project with Relay enabled. The transport itself never calls Unity Services.
+
+## Versioning
+
+**Unity Transport 0.8.0 targets Nucleus 0.8.x.** The Git tag `nucleus-0.8.0` pins this release. The first two numbers match the Nucleus major and minor version. The last number counts updates to this transport, so it can differ from your Nucleus patch version.
+
+The `nucleusCompatibility` field in `package.json` gives the supported range, including the minimum and excluding the upper bound.
 
 ## Install
 
 1. Import [Nucleus](https://nucleus-networking.com/).
 2. In the Package Manager, **+ > Install package from git URL**, add this package:
    ```
-   https://github.com/maxkratt/nucleus-unitytransport.git
+   https://github.com/maxkratt/nucleus-unitytransport.git#nucleus-0.8.0
    ```
-   Optionally append `#v0.x.y` to the URL to choose a specific version.
 
 ## Quick start
 

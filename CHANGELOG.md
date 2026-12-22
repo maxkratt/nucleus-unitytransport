@@ -1,5 +1,10 @@
 # Changelog
 
+## Nucleus Unity Transport 0.8.0
+
+- Aligned the package version with Nucleus 0.8.x and recorded the supported range in package.json.
+- Added the nucleus-0.8.0 Git tag for installation through Package Manager. The transport code is unchanged from 0.7.1.
+
 ## Nucleus Unity Transport 0.7.1
 Requires Nucleus 0.8.0.
 - Follows the Nucleus 0.8.0 renames: the transport overrides `AddTransportAsync`, `DeinitializeAsync`, `TrySetBindAddress` and `OnLocalClientLinkStateChanged`, and reads `Configuration.ServerPort`, `NetworkRole` and `Connection.SocketId`.
