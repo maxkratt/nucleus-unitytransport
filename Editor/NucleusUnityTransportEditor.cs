@@ -41,9 +41,9 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// </summary>
         private string _serverRowCopyText;
         /// <summary>
-        /// The text of the row showing this peer's client link to its server, or empty while the client has no driver link to read.
+        /// The text of the row showing this peer's client connection to its server, or empty while the client has no driver connection to read.
         /// </summary>
-        private string _linkRowText = string.Empty;
+        private string _connectionRowText = string.Empty;
         /// <summary>
         /// The fill of the version pill: a dark wash that reads on any tint.
         /// </summary>
@@ -371,13 +371,13 @@ namespace Nucleus.Integrations.UnityTransport.Editor
             _serverRowLabel = string.Empty;
             _serverRowText = string.Empty;
             _serverRowCopyText = null;
-            _linkRowText = string.Empty;
+            _connectionRowText = string.Empty;
 
             if (!Application.isPlaying || target is not NucleusUnityTransport { Transport: UnityTransportSockets unityTransportSockets })
                 return;
 
             if (unityTransportSockets.CoreManager.TransportManager.TryGetServerConnection(out Connection serverConnection) && unityTransportSockets.TryGetConnectionStatus(serverConnection, out UnityTransportConnectionStatus connectionStatus))
-                _linkRowText = $"{connectionStatus.LatencyMilliseconds} ms (min {connectionStatus.MinimumLatencyMilliseconds}, max {connectionStatus.MaximumLatencyMilliseconds}) · {connectionStatus.ReliablePacketsResent} resent · {connectionStatus.QueuedReliableBytes} B queued";
+                _connectionRowText = $"{connectionStatus.LatencyMilliseconds} ms (min {connectionStatus.MinimumLatencyMilliseconds}, max {connectionStatus.MaximumLatencyMilliseconds}) · {connectionStatus.ReliablePacketsResent} resent · {connectionStatus.QueuedReliableBytes} B queued";
 
             if (!unityTransportSockets.CoreManager.TransportManager.IsServerStarted)
                 return;
@@ -409,8 +409,8 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// </summary>
         private void DrawServerRow()
         {
-            if (_linkRowText.Length > 0)
-                EditorGUILayout.LabelField("Link to Server", _linkRowText);
+            if (_connectionRowText.Length > 0)
+                EditorGUILayout.LabelField("Connection to Server", _connectionRowText);
 
             if (_serverRowLabel.Length == 0)
                 return;

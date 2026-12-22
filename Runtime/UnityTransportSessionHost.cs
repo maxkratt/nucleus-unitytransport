@@ -251,7 +251,7 @@ namespace Nucleus.Integrations.UnityTransport
             }
 
             // Cleared here as well as at the client's start, so a start that does not run cannot leave an earlier refusal behind.
-            _unityTransportSockets.IsLastConnectRefused = false;
+            _unityTransportSockets.IsLastConnectRejected = false;
 
             if (await TryConnectClientAsync(deadlineTimestamp))
                 return SessionHostResult.Success;
@@ -259,7 +259,7 @@ namespace Nucleus.Integrations.UnityTransport
             /* The server closing the link before admitting this peer is the one thing a directory should hear: the host is not there, or
              * will not have this peer. A host that never answered is left to the directory, which stops hearing its heartbeat anyway, so a
              * peer whose own line dropped never has a healthy host challenged. */
-            return _unityTransportSockets.IsLastConnectRefused ? SessionHostResult.CredentialRefused : SessionHostResult.LocalFailure;
+            return _unityTransportSockets.IsLastConnectRejected ? SessionHostResult.CredentialRefused : SessionHostResult.LocalFailure;
         }
 
         /// <inheritdoc/>

@@ -222,11 +222,16 @@ namespace Nucleus.Integrations.UnityTransport
         /// </summary>
         public int LargestUnreliablePacketBytes { get; private set; }
         /// <summary>
-        /// True when the client's last link was closed by the server before the server admitted it: refused by the validator, full, denied or
+        /// True when the client's last link was closed by the server before the server admitted it: rejected by the validator, full, denied or
         /// stopped.
         /// </summary>
         /// <remarks>Cleared at each client start. Host migration reads it to tell a host that will not have this peer from one that never answered.</remarks>
-        public bool IsLastConnectRefused { get; internal set; }
+        public bool IsLastConnectRejected { get; internal set; }
+        /// <summary>
+        /// The former name of <see cref="IsLastConnectRejected"/>.
+        /// </summary>
+        [Obsolete("IsLastConnectRefused was renamed to IsLastConnectRejected; use IsLastConnectRejected instead.")]
+        public bool IsLastConnectRefused => IsLastConnectRejected;
         /// <summary>
         /// The launch-argument flag which sets <see cref="RemoteAddress"/>.
         /// </summary>

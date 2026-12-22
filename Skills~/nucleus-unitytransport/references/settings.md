@@ -35,7 +35,7 @@ Engine-only members:
 - `LargestReliablePacketBytes`, `LargestUnreliablePacketBytes`: the largest packet the engine has handed the transport on each channel.
 - `UnsetMaximumClientPacketBytes` (`0`).
 - `RelayJoinCode`: the join code a Relay host hands the session directory.
-- `IsLastConnectRefused`: true when the server closed the client's last link before admitting it (validator, full, denied or stopped). Cleared at each client start.
+- `IsLastConnectRejected`: true when the server closed the client's last link before admitting it (validator, full, denied or stopped). Cleared at each client start.
 - `DatagramOverheadBytes` is `1`, the header byte on every reliable piece that says whether another follows. `Configuration.MaximumTransmissionUnit` is set at each driver creation from `MaxMessageSize` (1400) less the reliable pipeline's header for the chosen protocol and security, so the component offers no setting for it.
 
 Pipelines: reliable is `ReliableSequencedPipelineStage` with a window of 128 (both peers must match, so it is fixed) and a resend time capped at 500 ms (750 ms under Relay); unreliable is `NetworkPipeline.Null`, since Nucleus orders state by tick itself.

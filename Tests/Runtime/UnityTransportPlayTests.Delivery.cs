@@ -214,9 +214,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
             yield return WaitForTask(clientTransportManager.StartClientAsync());
-            yield return WaitUntil(() => clientSockets.IsLastConnectRefused);
+            yield return WaitUntil(() => clientSockets.IsLastConnectRejected);
 
-            Assert.IsTrue(clientSockets.IsLastConnectRefused, "A connect the server refused was not reported as refused.");
+            Assert.IsTrue(clientSockets.IsLastConnectRejected, "A connect the server refused was not reported as refused.");
             Assert.IsFalse(IsClientAuthenticated(clientCoreManager), "A client the validator refused joined.");
             Assert.IsFalse(TryGetRemoteClientConnection(serverCoreManager, out Connection _), "The server holds a client the validator refused.");
 
@@ -226,7 +226,7 @@ namespace Nucleus.Integrations.UnityTransport.Tests
             yield return WaitUntil(() => IsClientAuthenticated(clientCoreManager));
 
             Assert.IsTrue(IsClientAuthenticated(clientCoreManager), "The client never joined once the validator let it in.");
-            Assert.IsFalse(clientSockets.IsLastConnectRefused, "A connect that opened was still reported as refused.");
+            Assert.IsFalse(clientSockets.IsLastConnectRejected, "A connect that opened was still reported as refused.");
         }
 
         /// <summary>

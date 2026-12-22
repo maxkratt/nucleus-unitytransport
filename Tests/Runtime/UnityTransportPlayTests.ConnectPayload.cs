@@ -104,9 +104,9 @@ namespace Nucleus.Integrations.UnityTransport.Tests
 
             yield return WaitForTask(serverTransportManager.StartServerAsync());
             yield return WaitForTask(clientTransportManager.StartClientAsync());
-            yield return WaitUntil(() => clientSockets.IsLastConnectRefused);
+            yield return WaitUntil(() => clientSockets.IsLastConnectRejected);
 
-            Assert.IsTrue(clientSockets.IsLastConnectRefused, "The client was not told it was refused.");
+            Assert.IsTrue(clientSockets.IsLastConnectRejected, "The client was not told it was refused.");
             Assert.AreEqual(1, _askedPayloads.Count, "The validator was not asked about the client exactly once.");
             CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, _askedPayloads[0], "The validator was given other bytes than the client sent.");
             Assert.IsFalse(IsClientAuthenticated(clientCoreManager), "The refused client was authenticated.");

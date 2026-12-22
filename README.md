@@ -114,7 +114,7 @@ These live on `UnityTransportSockets`, which `AddTransportAsync` returns and `Tr
   - `ReliablePacketsSent`, `ReliablePacketsReceived`, `ReliablePacketsResent`, `ReliablePacketsDropped` and `ReliablePacketsDuplicated`: the reliable packets on the link from its start, each piece of a split packet counted as one. A resent count that climbs with the sent count means the link is losing packets or its round trip is long. A duplicate can be a resend that crossed its acknowledgement as much as the network's doing.
   - `QueuedReliableBytes`: the reliable bytes this transport holds back because the driver had no room. One that keeps growing means the link cannot keep up with what the game sends.
   - There is no packet loss figure: the unreliable channel rides a pipeline that numbers nothing, so Unity Transport cannot count its losses.
-- `IsLastConnectRefused`, true when the server closed the client's last link before admitting it.
+- `IsLastConnectRejected`, true when the server closed the client's last link before admitting it.
 - `LargestReliablePacketBytes` and `LargestUnreliablePacketBytes`, the largest packet the engine has handed the transport on each channel, for sizing Maximum Client Packet.
 
 ### Launch arguments
