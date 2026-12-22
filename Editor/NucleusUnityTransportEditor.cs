@@ -27,7 +27,7 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// <summary>
         /// The editor time, in seconds, at which the runtime readout is next refreshed.
         /// </summary>
-        private double _nextRuntimeRefreshTime;
+        private double _nextRuntimeRefreshSeconds;
         /// <summary>
         /// The label of the row naming how clients reach this peer's server, or empty while no server runs.
         /// </summary>
@@ -178,10 +178,10 @@ namespace Nucleus.Integrations.UnityTransport.Editor
         /// <remarks>The role and the Relay allocation change with no event this inspector can hear, so they are read on a clock, as any live readout is.</remarks>
         private void OnRuntimeRefreshDue()
         {
-            if (!Application.isPlaying || EditorApplication.timeSinceStartup < _nextRuntimeRefreshTime)
+            if (!Application.isPlaying || EditorApplication.timeSinceStartup < _nextRuntimeRefreshSeconds)
                 return;
 
-            _nextRuntimeRefreshTime = EditorApplication.timeSinceStartup + RuntimeRefreshIntervalSeconds;
+            _nextRuntimeRefreshSeconds = EditorApplication.timeSinceStartup + RuntimeRefreshIntervalSeconds;
 
             RefreshStatus();
             RefreshServerRow();
