@@ -1,5 +1,11 @@
 # Changelog
 
+## Nucleus Unity Transport 0.8.1
+
+- Use `IsLastConnectRejected` for the most recent connection attempt. `IsLastConnectRefused` remains available as an alias.
+
+- Moved the developer AI skill to `Skills/nucleus-unitytransport` so both Package Manager and .unitypackage installs include it.
+
 ## Nucleus Unity Transport 0.8.0
 
 - Aligned the package version with Nucleus 0.8.x and recorded the supported range in package.json.

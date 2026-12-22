@@ -10,7 +10,7 @@ A Unity Transport transport for the Nucleus netcode engine, built on `com.unity.
 
 ## Versioning
 
-**Unity Transport 0.8.0 targets Nucleus 0.8.x.** The Git tag `nucleus-0.8.0` pins this release. The first two numbers match the Nucleus major and minor version. The last number counts updates to this transport, so it can differ from your Nucleus patch version.
+**Unity Transport 0.8.1 targets Nucleus 0.8.x.** The Git tag `nucleus-0.8.1` pins this release. The first two numbers match the Nucleus major and minor version. The last number counts updates to this transport, so it can differ from your Nucleus patch version.
 
 The `nucleusCompatibility` field in `package.json` gives the supported range, including the minimum and excluding the upper bound.
 
@@ -19,7 +19,7 @@ The `nucleusCompatibility` field in `package.json` gives the supported range, in
 1. Import [Nucleus](https://nucleus-networking.com/).
 2. In the Package Manager, **+ > Install package from git URL**, add this package:
    ```
-   https://github.com/maxkratt/nucleus-unitytransport.git#nucleus-0.8.0
+   https://github.com/maxkratt/nucleus-unitytransport.git#nucleus-0.8.1
    ```
 
 ## Quick start
@@ -205,7 +205,7 @@ The Quick Start, Relay, Ban List and Lobby Host Migration samples spawn networke
 
 ## Agent skill
 
-`Skills~/nucleus-unitytransport` is a skill for AI coding agents covering setup, addressing, Relay, security and every setting. Unity does not import tilde folders, so find it in the package folder (`Library/PackageCache/` for a git URL install), and copy it into the folder that holds your project's Nucleus skills.
+Both Package Manager and `.unitypackage` installs include [Skills/nucleus-unitytransport](Skills/nucleus-unitytransport/SKILL.md). Copy the `nucleus-unitytransport` folder, including `references/settings.md`, into your project's AI skills directory. Omit Unity `.meta` files. Update the skill with this add-on.
 
 ## Tests
 
